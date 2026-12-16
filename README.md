@@ -107,6 +107,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.1.2 (2026-12-16)
+
+- Navigation verlinkt die Nebenkostenabrechnung
+
 ### 0.1.1 (2026-12-16)
 
 - Formular verlinkt den Absender, wenn er fehlt, und kommt nach dem Speichern zurück
