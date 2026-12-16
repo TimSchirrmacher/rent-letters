@@ -104,3 +104,10 @@ Das Skript prüft Format, Lints, Tests und bekannte Sicherheitslücken der Abhä
 Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine ältere Version im Stack `RENT_LETTERS_TAG=0.1.0` setzen.
 
 ## Changelog
+
+### 0.1.0 (2026-12-16)
+
+- Erste Version: Mietanpassungsschreiben für Staffel-, Index- und Vergleichsmiete aus LaTeX-Vorlagen, mit Prüfung der Fristen und Grenzen nach BGB
+- PDF und LaTeX im Volume, ansehen, herunterladen, neu erzeugen und löschen über die Oberfläche
+- Neue Kaltmiete auf Wunsch als Sollmiete in der Eingangskontrolle
+- Eigene Vorlagen hochladen, geprüft mit Beispieldaten; Absender; Export als CSV und JSON
