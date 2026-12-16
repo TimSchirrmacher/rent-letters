@@ -18,6 +18,9 @@
 {% endif %}
 
 {% include "errors.html" %}
+{% if !sender_ok %}
+<div class="notice">Für den Briefkopf fehlt noch der Absender: <a href="/objekte/schreiben/absender?zurueck={{ back }}">Absender eintragen</a> (Name, Anschrift, IBAN), einmal für alle Schreiben. Danach geht es hierher zurück.</div>
+{% endif %}
 {% if !warnings.is_empty() %}
 <div class="warnings">{% for w in warnings %}<div>{{ w }}</div>{% endfor %}</div>
 {% endif %}

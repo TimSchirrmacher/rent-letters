@@ -10,7 +10,9 @@ Drei Arten, jede mit eigener LaTeX-Vorlage:
 
 Das Formular füllt vor, was die Daten hergeben: Mieter und Anschrift aus Eingangskontrolle und Stammdaten, Wohnfläche, Sollmieten, beim Index den letzten Indexwert aus dem vorigen Schreiben. „Prüfen“ rechnet die neue Miete aus und prüft Fristen und Grenzen: Zugang und frühester Monat, ein Jahr bzw. 15 Monate unveränderte Miete (Erhöhungen nach Modernisierung zählen nicht), Kappungsgrenze gegen die Miete drei Jahre vor dem Wirksamwerden, ortsübliche Vergleichsmiete und Spanne des Mietspiegels. Was nicht passt, verhindert das Schreiben; was nur auffällt, steht als Hinweis da.
 
-„Erzeugen“ rendert die Vorlage, lässt [latex-builder](https://github.com/TimSchirrmacher/latex-builder) das PDF bauen und legt PDF und LaTeX im Volume ab. Mit „In der Eingangskontrolle hinterlegen“ steht die neue Kaltmiete ab dem Monat als Sollmiete in [rent-check](https://github.com/TimSchirrmacher/rent-check), mit Anlass und Vermerk; eine schon vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung bleibt. Bei der Vergleichsmiete ist die Miete erst mit der Zustimmung geschuldet: hinterlegen lässt sie sich auch später auf der Seite des Schreibens.
+„Erzeugen“ rendert die Vorlage, lässt [latex-builder](https://github.com/TimSchirrmacher/latex-builder) das PDF bauen und legt PDF und LaTeX im Datenverzeichnis ab. Mit „In der Eingangskontrolle hinterlegen“ steht die neue Kaltmiete ab dem Monat als Sollmiete in [rent-check](https://github.com/TimSchirrmacher/rent-check), mit Anlass und Vermerk; eine schon vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung bleibt. Bei der Vergleichsmiete ist die Miete erst mit der Zustimmung geschuldet: hinterlegen lässt sie sich auch später auf der Seite des Schreibens.
+
+Den Absender (Name, Anschrift, Telefon, E-Mail, IBAN, Unterschrift, „wir“ oder „ich“) pflegt die Seite „Absender“, einmal für alle Schreiben. Fehlt er, verlinkt das Formular dorthin und kommt nach dem Speichern zurück.
 
 Die Übersicht listet alle Schreiben (Export als CSV oder JSON) und die laufenden Mietverhältnisse mit Links für ein neues Schreiben. Je Schreiben: PDF ansehen und herunterladen, LaTeX herunterladen, bearbeiten und neu erzeugen, löschen. Links dorthin gibt es auch bei den Einheiten in [properties](https://github.com/TimSchirrmacher/properties) und beim Mietverhältnis in rent-check.
 
@@ -18,7 +20,7 @@ Die Schreiben sind Vorlagen und keine Rechtsberatung; vor dem Versand bitte lese
 
 ## Dateien
 
-Datenverzeichnis `/data`, im Stack das Volume `immobilien-schreiben`:
+Datenverzeichnis `/data`, im Stack das Verzeichnis `/mnt/portainer/immobilien/schreiben` auf dem Server (`LETTERS_PATH` in immobilien-stack):
 
 ```
 schreiben/2026/0007_2026-12-16_Indexmiete_Mustermann.pdf
@@ -26,7 +28,7 @@ schreiben/2026/0007_2026-12-16_Indexmiete_Mustermann.tex
 vorlagen/index.tex          eigene Vorlage, falls hochgeladen
 ```
 
-Das Image legt `/data` für den User 65532 an, ein neues Volume übernimmt das. Für eine Sicherung genügt eine Kopie des Volumes; die Liste der Schreiben steht in der Datenbank.
+Der Service läuft als User 65532 und braucht Schreibrechte; im Stack setzt sie der Init-Container `letters-init`. Für eine Sicherung genügt eine Kopie des Verzeichnisses; die Liste der Schreiben steht in der Datenbank.
 
 ## Vorlagen
 
@@ -87,7 +89,7 @@ Schema `rent_letters`, siehe [migrations/](migrations): Absender und die Liste d
 | `DB_PASSWORD` | – | Passwort des Datenbank-Users `rent_letters` |
 | `SESSION_SECRET` | – | Prüft das Sitzungs-Cookie des Service [auth](https://github.com/TimSchirrmacher/auth), derselbe Wert wie dort |
 | `LATEX_BUILDER_URL` | `http://latex-builder:8080` | Service, der das PDF baut |
-| `DATA_DIR` | `/data` | Datenverzeichnis (Volume) |
+| `DATA_DIR` | `/data` | Datenverzeichnis, im Stack ein Verzeichnis unter `/mnt` |
 | `DB_HOST`, `DB_PORT`, `DB_NAME` | `postgres`, `5432`, `immobilien` | Datenbank |
 | `PORT` | `8080` | Port im Container |
 

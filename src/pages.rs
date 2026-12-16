@@ -75,6 +75,16 @@ fn redirect_with(path: &str, notice: &str) -> Response {
 struct NoticeQuery {
     hinweis: String,
     vertrag: Option<i32>,
+    /// Absender: zurück zu dieser Seite nach dem Speichern
+    zurueck: String,
+}
+
+/// Nur eigene Seiten als Ziel nach dem Speichern
+fn back_path(path: &str) -> Option<String> {
+    let valid = path.starts_with("/objekte/schreiben/")
+        && !path.contains("//")
+        && path.chars().all(|c| c.is_ascii_graphic() && c != '\\');
+    valid.then(|| path.to_owned())
 }
 
 fn reason_label(reason: &str) -> &'static str {
@@ -306,6 +316,9 @@ struct FormPage {
     input: Input,
     action: String,
     letter_id: Option<i32>,
+    sender_ok: bool,
+    /// Adresse dieser Seite für den Link zum Absender, kodiert
+    back: String,
 }
 
 fn form_page(
@@ -314,6 +327,7 @@ fn form_page(
     input: Input,
     outcome: Option<Outcome>,
     letter_id: Option<i32>,
+    sender_ok: bool,
 ) -> PageResult {
     let month = contract.today.first_of_month();
     let outcome = outcome.unwrap_or_default();
@@ -351,8 +365,10 @@ fn form_page(
             })
             .collect(),
         input,
+        back: encode(&action),
         action,
         letter_id,
+        sender_ok,
     })
 }
 
@@ -403,7 +419,8 @@ async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) ->
         .find(|letter| letter.kind == kind)
         .map(|letter| &letter.inputs);
     let input = Input::prefill(kind, &contract, last, last_same_kind);
-    form_page(kind, &contract, input, None, None)
+    let sender = contract::sender(&**db).await?;
+    form_page(kind, &contract, input, None, None, sender.is_complete())
 }
 
 async fn create(
@@ -426,7 +443,15 @@ async fn edit_form(State(state): State<Shared>, Path(id): Path<i32>) -> PageResu
     } else {
         String::new()
     };
-    form_page(letter.kind, &contract, input, None, Some(id))
+    let sender = contract::sender(&**db).await?;
+    form_page(
+        letter.kind,
+        &contract,
+        input,
+        None,
+        Some(id),
+        sender.is_complete(),
+    )
 }
 
 async fn update(
@@ -452,11 +477,12 @@ async fn submit(
     let contract = load_contract(&**db, contract_id).await?;
     let sender = contract::sender(&**db).await?;
     let mut outcome = form::evaluate(kind, &input, &contract, &sender);
+    let sender_ok = sender.is_complete();
     if input.aktion != "erzeugen" {
-        return form_page(kind, &contract, input, Some(outcome), letter_id);
+        return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
     }
     let Some(draft) = outcome.draft.take() else {
-        return form_page(kind, &contract, input, Some(outcome), letter_id);
+        return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
     };
 
     let tex = match state
@@ -468,14 +494,14 @@ async fn submit(
             outcome
                 .errors
                 .push(format!("Vorlage {}: {error}", kind.template()));
-            return form_page(kind, &contract, input, Some(outcome), letter_id);
+            return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
         }
     };
     let pdf = match state.builder.build(&tex).await {
         Ok(pdf) => pdf,
         Err(error) => {
             outcome.errors.push(error.to_string());
-            return form_page(kind, &contract, input, Some(outcome), letter_id);
+            return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
         }
     };
 
@@ -550,7 +576,7 @@ async fn submit(
     if record && let Err(message) = record_amount(&*tx, contract.id, kind, &draft).await? {
         drop(tx);
         outcome.errors.push(message);
-        return form_page(kind, &contract, input, Some(outcome), letter_id);
+        return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
     }
     state.files.save(&file, &tex, &pdf).await?;
     tx.commit().await?;
@@ -819,6 +845,7 @@ struct SenderForm {
     bank: String,
     unterschrift: String,
     mehrere: String,
+    zurueck: String,
 }
 
 #[derive(Template)]
@@ -828,6 +855,7 @@ struct SenderPage {
     errors: Vec<String>,
     notice: String,
     sender: Sender,
+    back: String,
 }
 
 async fn sender_page(State(state): State<Shared>, Query(query): Query<NoticeQuery>) -> PageResult {
@@ -838,6 +866,7 @@ async fn sender_page(State(state): State<Shared>, Query(query): Query<NoticeQuer
         errors: Vec::new(),
         notice: query.hinweis,
         sender,
+        back: back_path(&query.zurueck).unwrap_or_default(),
     })
 }
 
@@ -869,6 +898,7 @@ async fn save_sender(State(state): State<Shared>, Form(form): Form<SenderForm>) 
             errors: vec!["Name, Straße, PLZ und Ort werden für den Briefkopf gebraucht.".into()],
             notice: String::new(),
             sender,
+            back: back_path(&form.zurueck).unwrap_or_default(),
         });
     }
     let db = state.db().await?;
@@ -892,6 +922,9 @@ async fn save_sender(State(state): State<Shared>, Form(form): Form<SenderForm>) 
         ],
     )
     .await?;
+    if let Some(back) = back_path(&form.zurueck) {
+        return Ok(Redirect::to(&back).into_response());
+    }
     Ok(redirect_with(
         &format!("{BASE}/absender"),
         "Absender gespeichert.",
@@ -1045,4 +1078,19 @@ async fn template_reset(State(state): State<Shared>, Path(name): Path<String>) -
         &format!("{BASE}/vorlagen"),
         &format!("{name}: wieder die mitgelieferte Vorlage."),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_own_pages_as_target() {
+        assert!(back_path("/objekte/schreiben/neu?vertrag=1&art=index").is_some());
+        assert!(back_path("/objekte/schreiben/3/bearbeiten").is_some());
+        assert!(back_path("https://example.org/").is_none());
+        assert!(back_path("/objekte/schreiben//example.org").is_none());
+        assert!(back_path("/eingang/").is_none());
+        assert!(back_path("").is_none());
+    }
 }

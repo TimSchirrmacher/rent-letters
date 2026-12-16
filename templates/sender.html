@@ -3,11 +3,15 @@
 {% block content %}
 <div class="toolbar">
   <h1>Absender</h1>
-  <div class="actions"><a class="button secondary" href="/objekte/schreiben/">Übersicht</a></div>
+  <div class="actions">
+    {% if !back.is_empty() %}<a class="button secondary" href="{{ back }}">Zurück zum Schreiben</a>{% endif %}
+    <a class="button secondary" href="/objekte/schreiben/">Übersicht</a>
+  </div>
 </div>
 {% include "errors.html" %}
 {% if !notice.is_empty() %}<div class="notice">{{ notice }}</div>{% endif %}
 <form class="panel stack" method="post" action="/objekte/schreiben/absender">
+  <input type="hidden" name="zurueck" value="{{ back }}">
   <div class="fields">
     <label class="wide">Name, wie im Briefkopf <input name="name" value="{{ sender.name }}" maxlength="200" required></label>
     <label>Straße und Nummer <input name="strasse" value="{{ sender.street }}" maxlength="200" required></label>
@@ -22,5 +26,5 @@
   <label class="check"><input type="checkbox" name="mehrere" value="ja"{% if sender.plural %} checked{% endif %}> Mehrere Vermieter: die Schreiben sagen „wir“ statt „ich“</label>
   <div class="actions"><button type="submit">Speichern</button></div>
 </form>
-<p class="hint">Steht im Briefkopf und in der Fußzeile jedes Schreibens. Bei mehreren Vermietern müssen alle das Schreiben abgeben, also alle im Namen und in der Unterschrift stehen.</p>
+<p class="hint">Einmal eintragen, gilt für alle Schreiben; jederzeit hier änderbar. Steht im Briefkopf und in der Fußzeile jedes Schreibens. Bei mehreren Vermietern müssen alle das Schreiben abgeben, also alle im Namen und in der Unterschrift stehen.</p>
 {% endblock %}
