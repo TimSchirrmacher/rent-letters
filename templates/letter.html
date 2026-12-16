@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ label }}: {{ tenant }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>{{ label }} <span class="muted">· {{ tenant }}</span></h1>
+  <div class="actions">
+    <a class="button secondary" href="/objekte/schreiben/">Übersicht</a>
+    <a class="button secondary" href="/objekte/schreiben/{{ id }}/bearbeiten">Bearbeiten</a>
+    {% if has_pdf %}<a class="button" href="/objekte/schreiben/{{ id }}/pdf" target="_blank" rel="noopener">PDF ansehen</a>{% endif %}
+  </div>
+</div>
+{% include "errors.html" %}
+{% if !notice.is_empty() %}<div class="notice">{{ notice }}</div>{% endif %}
+<div class="panel">
+  <dl class="facts">
+    <dt>Mieter</dt><dd><a href="/eingang/vertraege/{{ contract_id }}">{{ tenant }}</a>{% if !unit.is_empty() %} <span class="muted">· {{ unit }}{% if !property.is_empty() %}, {{ property }}{% endif %}</span>{% endif %}</dd>
+    <dt>Datum</dt><dd>{{ date }}</dd>
+    <dt>Neue Miete ab</dt><dd>{{ effective }}</dd>
+    <dt>Kaltmiete</dt><dd>{{ old }} → <b>{{ new }}</b> (+{{ increase }})</dd>
+    <dt>Gesamtmiete</dt><dd>{{ total }} mit {{ prepayment }} Vorauszahlung</dd>
+    <dt>Eingangskontrolle</dt><dd>{% if recorded %}hinterlegt{% if !note.is_empty() %} <span class="muted">· {{ note }}</span>{% endif %}{% else %}nicht hinterlegt{% endif %}</dd>
+    <dt>Dateien</dt><dd>
+      {% if has_pdf %}<a href="/objekte/schreiben/{{ id }}/pdf?download=1">PDF herunterladen</a>{% else %}<span class="muted">PDF fehlt</span>{% endif %}
+      · {% if has_tex %}<a href="/objekte/schreiben/{{ id }}/tex">LaTeX herunterladen</a>{% else %}<span class="muted">LaTeX fehlt</span>{% endif %}
+      <div class="muted small">{{ file }}.pdf im Volume</div>
+    </dd>
+    <dt>Erzeugt</dt><dd>{{ created }}{% if updated != created %} <span class="muted">· geändert {{ updated }}</span>{% endif %}</dd>
+  </dl>
+</div>
+
+{% if !recorded %}
+<form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/hinterlegen">
+  <button type="submit">In der Eingangskontrolle hinterlegen</button>
+  <span class="hint">Trägt {{ new }} kalt ab {{ effective }} als Sollmiete ein{% if art == "vergleich" %}, z. B. nach der Zustimmung des Mieters{% endif %}.</span>
+</form>
+{% endif %}
+
+<p class="hint">„Bearbeiten“ öffnet das Formular mit den Eingaben dieses Schreibens. „Neu erzeugen“ ersetzt dann PDF und LaTeX, z. B. nach einer Änderung der Vorlagen.</p>
+
+<form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/loeschen">
+  <label class="check"><input type="checkbox" name="bestaetigt" value="ja"> Ja, Schreiben mit PDF und LaTeX löschen</label>
+  <button class="danger" type="submit">Löschen</button>
+  <span class="hint">Eine hinterlegte Sollmiete bleibt in der Eingangskontrolle.</span>
+</form>
+{% endblock %}

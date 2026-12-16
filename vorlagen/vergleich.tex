@@ -1,0 +1,115 @@
+<% extends "rahmen.tex" %>
+<# Mieterhöhungsverlangen bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB).
+   Pflicht: Textform, Begründung (Mietspiegel, Mietdatenbank, Gutachten oder drei
+   Vergleichswohnungen), bei einem qualifizierten Mietspiegel dessen Angaben (§ 558a Abs. 3).
+   Geschuldet ab dem dritten Monat nach Zugang, wenn der Mieter zustimmt; die Frist dafür
+   läuft bis zum Ende des zweiten Monats nach Zugang. #>
+<% block betreff %>Mieterhöhungsverlangen nach §~558 BGB<% endblock %>
+<% block inhalt %>
+für die von Ihnen gemietete Wohnung zahlen Sie<% if vertrag_vom %> nach dem Mietvertrag vom << vertrag_vom|datum >><% endif %> derzeit eine monatliche Nettokaltmiete von << miete.alt|euro >><% if vergleich.zuschlag %>, davon << vergleich.wohnung_alt|euro >> für die Wohnung und << vergleich.zuschlag|euro >> für << vergleich.zuschlag_text >><% endif %>. Die Miete ist seit dem << letzte_aenderung|datum >> unverändert.
+
+Hiermit << "bitten wir" if absender.mehrere else "bitte ich" >> Sie, einer Erhöhung der Nettokaltmiete für die Wohnung von bisher << vergleich.wohnung_alt|euro >> (<< vergleich.m2_alt|euro >> je m\textsuperscript{2}) auf \textbf{<< vergleich.wohnung_neu|euro >>} (<< vergleich.m2_neu|euro >> je m\textsuperscript{2}) mit Wirkung ab dem \textbf{<< ab|datum >>} zuzustimmen (§~558 BGB).
+<% if vergleich.zuschlag %>
+Die Miete für << vergleich.zuschlag_text >> bleibt unverändert.
+<% endif %>
+
+\textbf{Begründung}\par
+
+Die verlangte Miete übersteigt die ortsübliche Vergleichsmiete nicht. Die Wohnfläche beträgt << vergleich.flaeche|flaeche >>.
+<% if vergleich.begruendung == "mietspiegel" %>
+Zur Begründung << "beziehen wir uns" if absender.mehrere else "beziehe ich mich" >> auf den <% if vergleich.mietspiegel.qualifiziert %>qualifizierten <% endif %><< vergleich.mietspiegel.name >> (§~558a Abs.~2 Nr.~1 BGB).
+<% if vergleich.mietspiegel.einordnung %>
+Danach ist die Wohnung so einzuordnen: << vergleich.mietspiegel.einordnung >>.
+<% endif %>
+<% if vergleich.mietspiegel.von and vergleich.mietspiegel.bis %>
+Der Mietspiegel weist hierfür eine Spanne von << vergleich.mietspiegel.von|euro >> bis << vergleich.mietspiegel.bis|euro >> je m\textsuperscript{2} aus.
+<% endif %>
+<% if vergleich.mietspiegel.erlaeuterung %>
+<< vergleich.mietspiegel.erlaeuterung >>
+<% endif %>
+Die ortsübliche Vergleichsmiete für die Wohnung beträgt danach << vergleich.vergleichsmiete|euro >> je m\textsuperscript{2}, also << vergleich.vergleichsmiete_gesamt|euro >> im Monat.
+<% elif vergleich.begruendung == "wohnungen" %>
+Zur Begründung << "benennen wir" if absender.mehrere else "benenne ich" >> die folgenden vergleichbaren Wohnungen (§~558a Abs.~2 Nr.~4 BGB). Für sie wird je m\textsuperscript{2} mindestens die verlangte Miete gezahlt:
+\begin{itemize}
+<% for wohnung in vergleich.wohnungen %>
+\item << wohnung >>
+<% endfor %>
+\end{itemize}
+Die ortsübliche Vergleichsmiete für die Wohnung beträgt danach mindestens << vergleich.vergleichsmiete|euro >> je m\textsuperscript{2}, also << vergleich.vergleichsmiete_gesamt|euro >> im Monat.
+<% elif vergleich.begruendung == "gutachten" %>
+Zur Begründung << "beziehen wir uns" if absender.mehrere else "beziehe ich mich" >> auf das beigefügte Gutachten des öffentlich bestellten und vereidigten Sachverständigen << vergleich.gutachter >> vom << vergleich.gutachten_vom|datum >> (§~558a Abs.~2 Nr.~3 BGB). Danach beträgt die ortsübliche Vergleichsmiete für die Wohnung << vergleich.vergleichsmiete|euro >> je m\textsuperscript{2}, also << vergleich.vergleichsmiete_gesamt|euro >> im Monat.
+<% elif vergleich.begruendung == "datenbank" %>
+Zur Begründung << "beziehen wir uns" if absender.mehrere else "beziehe ich mich" >> auf die beigefügte Auskunft aus der Mietdatenbank << vergleich.datenbank >> vom << vergleich.auskunft_vom|datum >> (§~558a Abs.~2 Nr.~2, §~558e BGB). Danach beträgt die ortsübliche Vergleichsmiete für die Wohnung << vergleich.vergleichsmiete|euro >> je m\textsuperscript{2}, also << vergleich.vergleichsmiete_gesamt|euro >> im Monat.
+<% endif %>
+<% if vergleich.qualifizierter_mietspiegel %>
+
+Angaben des qualifizierten Mietspiegels für die Wohnung (§~558a Abs.~3 BGB): << vergleich.qualifizierter_mietspiegel >>
+<% endif %>
+
+Die Kappungsgrenze ist eingehalten (§~558 Abs.~3 BGB): Am << vergleich.drei_jahre_vorher|datum >> betrug die Nettokaltmiete der Wohnung << vergleich.ausgangsmiete|euro >>. Innerhalb von drei Jahren darf sie um höchstens << vergleich.kappung >>~\% steigen, also auf << vergleich.kappungsgrenze|euro >>.
+
+Ab dem << ab|datum >> beträgt Ihre monatliche Miete damit:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & bisher & ab << ab|datum >> \\
+\midrule
+Nettokaltmiete der Wohnung & << vergleich.wohnung_alt|euro >> & << vergleich.wohnung_neu|euro >> \\
+<% if vergleich.zuschlag %>
+Miete für << vergleich.zuschlag_text >> & << vergleich.zuschlag|euro >> & << vergleich.zuschlag|euro >> \\
+<% endif %>
+<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
+Vorauszahlung auf die Betriebskosten & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
+<% endif %>
+\midrule
+Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Bitte erklären Sie Ihre Zustimmung bis zum \textbf{<< vergleich.zustimmung_bis|datum >>}, am einfachsten mit der beigefügten Erklärung (§~558b Abs.~2 BGB). Bei mehreren Mietern müssen alle zustimmen. Liegt die Zustimmung bis dahin nicht vor, << "können wir" if absender.mehrere else "kann ich" >> innerhalb von drei weiteren Monaten auf Zustimmung klagen.
+<% endblock %>
+
+<% block anlagen %>
+\setkomavar*{enclseparator}{Anlage<% if anlagen %>n<% endif %>}
+\encl{Zustimmungserklärung<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+\clearpage
+\thispagestyle{empty}
+\noindent
+\begin{minipage}[t]{0.47\textwidth}
+\small Mieter\\[0.5ex]
+\normalsize << empfaenger|zeilen >>
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\small An\\[0.5ex]
+\normalsize << absender.name >>\\
+<< absender.strasse >>\\
+<< absender.plz >> << absender.ort >>
+\end{minipage}
+
+\vspace{1.5cm}
+{\Large\bfseries Zustimmung zur Mieterhöhung\par}
+\bigskip
+
+Mietsache: << mietsache >>
+
+Dem Mieterhöhungsverlangen vom << datum|datum >> stimme ich zu / stimmen wir zu. Die monatliche Nettokaltmiete für die Wohnung beträgt ab dem << ab|datum >> << vergleich.wohnung_neu|euro >> statt bisher << vergleich.wohnung_alt|euro >>.
+<% if vergleich.zuschlag %>
+Die Miete für << vergleich.zuschlag_text >> bleibt unverändert.
+<% endif %>
+
+\vspace{2.5cm}
+\noindent
+\begin{minipage}[t]{0.35\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Ort, Datum
+\end{minipage}\hfill
+\begin{minipage}[t]{0.55\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Unterschrift aller Mieter
+\end{minipage}
+<% endblock %>

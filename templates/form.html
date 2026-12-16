@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}{{ label }}: {{ tenant }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <div>
+    <h1>{{ label }} <span class="muted">· {{ tenant }}</span></h1>
+    {% if !unit.is_empty() %}<div class="muted">{{ unit }}{% if !property.is_empty() %} · {{ property }}{% endif %}</div>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/eingang/vertraege/{{ contract_id }}">Mietverhältnis</a>
+    {% match letter_id %}{% when Some with (id) %}<a class="button secondary" href="/objekte/schreiben/{{ id }}">Zurück zum Schreiben</a>{% when None %}<a class="button secondary" href="/objekte/schreiben/">Übersicht</a>{% endmatch %}
+  </div>
+</div>
+{% if letter_id.is_none() %}
+<div class="tabs panel">
+  {% for (slug, kind_label) in kinds %}<a href="/objekte/schreiben/neu?vertrag={{ contract_id }}&amp;art={{ slug }}"{% if *slug == art %} class="active"{% endif %}>{{ kind_label }}</a>{% endfor %}
+</div>
+{% endif %}
+
+{% include "errors.html" %}
+{% if !warnings.is_empty() %}
+<div class="warnings">{% for w in warnings %}<div>{{ w }}</div>{% endfor %}</div>
+{% endif %}
+{% if checked && !facts.is_empty() %}
+<div class="panel">
+  <strong>Prüfung{% if errors.is_empty() %}: alles in Ordnung{% endif %}</strong>
+  <dl class="facts">
+    {% for (fact, value) in facts %}<dt>{{ fact }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl>
+</div>
+{% endif %}
+
+<form class="panel stack" method="post" action="{{ action }}">
+  {% if art == "staffel" %}
+  <p class="hint">Eine Staffelmiete erhöht sich nach dem Mietvertrag von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur daran. Vorgeschlagen ist die nächste Änderung aus der Eingangskontrolle.</p>
+  {% else if art == "index" %}
+  <p class="hint">Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).</p>
+  {% else %}
+  <p class="hint">Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).</p>
+  {% endif %}
+
+  <fieldset>
+    <legend>Brief</legend>
+    <div class="fields">
+      <label class="wide">Empfänger mit Anschrift, eine Zeile je Zeile im Fenster <textarea name="empfaenger" rows="4" required>{{ input.empfaenger }}</textarea></label>
+      <label class="wide">Anrede <input name="anrede" value="{{ input.anrede }}" maxlength="200" required></label>
+      <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
+      <label>Datum des Schreibens <input type="date" name="datum" value="{{ input.datum }}" required></label>
+      {% if art != "staffel" %}
+      <label>Zugang beim Mieter <input type="date" name="zugang" value="{{ input.zugang }}" required></label>
+      {% endif %}
+      <label>Mietvertrag vom <input type="date" name="vertrag_vom" value="{{ input.vertrag_vom }}"></label>
+      {% if art != "vergleich" %}
+      <label>Klausel im Vertrag <input name="klausel" value="{{ input.klausel }}" placeholder="z. B. § 4 Abs. 2" maxlength="100"></label>
+      {% endif %}
+    </div>
+    {% if art != "staffel" %}<p class="hint">Zugang: der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</p>{% endif %}
+  </fieldset>
+
+  <fieldset>
+    <legend>Neue Miete</legend>
+    <div class="fields">
+      {% if art == "staffel" %}
+      <label>Neue Miete ab (Monat) <input type="month" name="ab" value="{{ input.ab }}" placeholder="JJJJ-MM" required></label>
+      <label>Neue Kaltmiete in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
+      {% else if art == "index" %}
+      <label>Basisjahr des Index <input name="index_basis" value="{{ input.index_basis }}" maxlength="4"></label>
+      <label>Indexwert bisher <input name="index_alt" value="{{ input.index_alt }}" inputmode="decimal" placeholder="z. B. 117,4" required></label>
+      <label>Monat des bisherigen Werts <input type="month" name="index_alt_monat" value="{{ input.index_alt_monat }}" placeholder="JJJJ-MM" required></label>
+      <label>Indexwert neu <input name="index_neu" value="{{ input.index_neu }}" inputmode="decimal" placeholder="z. B. 123,6" required></label>
+      <label>Monat des neuen Werts <input type="month" name="index_neu_monat" value="{{ input.index_neu_monat }}" placeholder="JJJJ-MM" required></label>
+      <label>Neue Miete ab (Monat, optional) <input type="month" name="ab" value="{{ input.ab }}" placeholder="frühestmöglich"></label>
+      <label>Neue Kaltmiete in € (optional) <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" placeholder="nach Index"></label>
+      {% else %}
+      <label>Wohnfläche in m² <input name="flaeche" value="{{ input.flaeche }}" inputmode="decimal" required></label>
+      <label>Neue Kaltmiete der Wohnung in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
+      <label>Ortsübliche Vergleichsmiete in €/m² <input name="vergleichsmiete" value="{{ input.vergleichsmiete }}" inputmode="decimal" required></label>
+      <label>Kappungsgrenze
+        <select name="kappung">
+          <option value="20"{% if input.kappung != "15" %} selected{% endif %}>20 %</option>
+          <option value="15"{% if input.kappung == "15" %} selected{% endif %}>15 % (Gebiet mit Verordnung)</option>
+        </select>
+      </label>
+      <label>Neue Miete ab (Monat, optional) <input type="month" name="ab" value="{{ input.ab }}" placeholder="frühestmöglich"></label>
+      <label>Miete der Wohnung vor drei Jahren (optional) <input name="ausgangsmiete" value="{{ input.ausgangsmiete }}" inputmode="decimal" placeholder="aus der Eingangskontrolle"></label>
+      <label>Davon unverändert in € <input name="zuschlag" value="{{ input.zuschlag }}" inputmode="decimal" placeholder="0"></label>
+      <label>… für <input name="zuschlag_text" value="{{ input.zuschlag_text }}" placeholder="z. B. den Stellplatz" maxlength="100"></label>
+      {% endif %}
+    </div>
+    {% if art == "vergleich" %}<p class="hint">Steckt in der Kaltmiete z. B. ein Stellplatz, steht er unter „davon unverändert“: Vergleichsmiete und Kappungsgrenze gelten nur für die Wohnung. Die Miete vor drei Jahren kommt aus den Sollmieten der Eingangskontrolle; Erhöhungen nach Modernisierung bitte herausrechnen und hier eintragen.</p>{% endif %}
+  </fieldset>
+
+  {% if art == "vergleich" %}
+  <fieldset>
+    <legend>Begründung (§ 558a BGB)</legend>
+    <div class="fields">
+      <label>Begründung mit
+        <select name="begruendung">
+          <option value="mietspiegel"{% if input.begruendung == "mietspiegel" %} selected{% endif %}>Mietspiegel</option>
+          <option value="wohnungen"{% if input.begruendung == "wohnungen" %} selected{% endif %}>drei Vergleichswohnungen</option>
+          <option value="gutachten"{% if input.begruendung == "gutachten" %} selected{% endif %}>Gutachten eines Sachverständigen</option>
+          <option value="datenbank"{% if input.begruendung == "datenbank" %} selected{% endif %}>Auskunft aus einer Mietdatenbank</option>
+        </select>
+      </label>
+    </div>
+    <strong class="small">Mietspiegel</strong>
+    <div class="fields">
+      <label class="wide">Name, wie er im Satz „auf den … “ steht <input name="mietspiegel" value="{{ input.mietspiegel }}" placeholder="Mietspiegel der Stadt Musterstadt 2025" maxlength="200"></label>
+      <label class="check"><input type="checkbox" name="mietspiegel_qualifiziert" value="ja"{% if input.mietspiegel_qualifiziert == "ja" %} checked{% endif %}> qualifizierter Mietspiegel</label>
+      <label class="wide">Einordnung der Wohnung <input name="einordnung" value="{{ input.einordnung }}" placeholder="z. B. Baujahr 1960–1977, mittlere Lage, Feld C4" maxlength="300"></label>
+      <label>Spanne von €/m² <input name="spanne_von" value="{{ input.spanne_von }}" inputmode="decimal"></label>
+      <label>Spanne bis €/m² <input name="spanne_bis" value="{{ input.spanne_bis }}" inputmode="decimal"></label>
+      <label class="wide">Erläuterung, z. B. Zu- und Abschläge <textarea name="erlaeuterung" rows="3">{{ input.erlaeuterung }}</textarea></label>
+    </div>
+    <strong class="small">Vergleichswohnungen</strong>
+    <label>Mindestens drei, eine je Zeile: Anschrift, Geschoss, Fläche, Miete je m² <textarea name="wohnungen" rows="4">{{ input.wohnungen }}</textarea></label>
+    <strong class="small">Gutachten oder Mietdatenbank</strong>
+    <div class="fields">
+      <label>Sachverständiger <input name="gutachter" value="{{ input.gutachter }}" maxlength="200"></label>
+      <label>Gutachten vom <input type="date" name="gutachten_vom" value="{{ input.gutachten_vom }}"></label>
+      <label>Mietdatenbank <input name="datenbank" value="{{ input.datenbank }}" maxlength="200"></label>
+      <label>Auskunft vom <input type="date" name="auskunft_vom" value="{{ input.auskunft_vom }}"></label>
+    </div>
+    <label>Gibt es einen qualifizierten Mietspiegel, die Begründung aber nutzt etwas anderes: seine Angaben für die Wohnung (§ 558a Abs. 3 BGB) <textarea name="qualifizierter_mietspiegel" rows="2">{{ input.qualifizierter_mietspiegel }}</textarea></label>
+    <p class="hint">Ausgefüllt werden muss nur der Teil der gewählten Begründung. Gutachten und Datenbankauskunft gehören als Anlage zum Schreiben.</p>
+  </fieldset>
+  {% endif %}
+
+  <fieldset>
+    <legend>Zusätze</legend>
+    <label>Eigener Absatz vor dem Gruß (optional) <textarea name="zusatz" rows="3">{{ input.zusatz }}</textarea></label>
+    <label>Anlagen, eine je Zeile{% if art == "vergleich" %} (die Zustimmungserklärung ist immer dabei){% endif %} <textarea name="anlagen" rows="2">{{ input.anlagen }}</textarea></label>
+    <label class="check"><input type="checkbox" name="hinterlegen" value="ja"{% if input.hinterlegen == "ja" %} checked{% endif %}> Neue Kaltmiete in der Eingangskontrolle hinterlegen</label>
+    {% if art == "vergleich" %}<p class="hint">Geschuldet ist die neue Miete erst mit der Zustimmung. Stimmt der Mieter nicht zu, die Sollmiete in der Eingangskontrolle wieder löschen.</p>{% endif %}
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit" name="aktion" value="pruefen" class="secondary">Prüfen</button>
+    <button type="submit" name="aktion" value="erzeugen">{% if letter_id.is_some() %}Neu erzeugen{% else %}Schreiben erzeugen{% endif %}</button>
+    <span class="hint">Erzeugen prüft ebenfalls und legt PDF und LaTeX im Volume ab.</span>
+  </div>
+</form>
+
+<h2>Sollmieten in der Eingangskontrolle</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Ab</th><th class="num">Kaltmiete</th><th class="num">Vorauszahlung</th><th>Anlass</th></tr></thead>
+  <tbody>
+  {% if amounts.is_empty() %}<tr><td colspan="4" class="muted">Keine Sollmieten hinterlegt.</td></tr>{% endif %}
+  {% for a in amounts %}
+    <tr{% if a.future %} class="future"{% endif %}><td>{{ a.from }}</td><td class="num">{{ a.base }}</td><td class="num">{{ a.prepayment }}</td><td>{{ a.reason }}{% if a.future %} <span class="muted small">künftig</span>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

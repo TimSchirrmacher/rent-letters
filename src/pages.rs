@@ -1,0 +1,1048 @@
+//! Seiten unter /objekte/schreiben/: Übersicht, Formular je Art, Schreiben mit PDF, Absender
+//! und Vorlagen.
+
+use askama::Template;
+use axum::{
+    Form, Router,
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
+    http::header,
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use tokio_postgres::GenericClient;
+
+use crate::{
+    builder::BuildError,
+    contract::{self, Active, Contract, NO_ACCESS, Sender, is_missing_access},
+    date::Date,
+    exchange::{Cell, FormatQuery, Table},
+    form::{self, Draft, Input, Kind, Outcome},
+    format::euro,
+    session::encode,
+    store::Store,
+    tex::TEMPLATES,
+    web::{self, AppError, PageResult, Shared, render},
+};
+
+const BASE: &str = "/objekte/schreiben";
+/// Größte eigene Vorlage
+const TEMPLATE_LIMIT: usize = 256 * 1024;
+
+pub fn router() -> Router<Shared> {
+    Router::new()
+        .route(
+            "/objekte/schreiben",
+            get(|| async { Redirect::to("/objekte/schreiben/") }),
+        )
+        .route("/objekte/schreiben/", get(overview))
+        .route("/objekte/schreiben/export", get(export))
+        .route("/objekte/schreiben/neu", get(new_form).post(create))
+        .route(
+            "/objekte/schreiben/absender",
+            get(sender_page).post(save_sender),
+        )
+        .route("/objekte/schreiben/vorlagen", get(templates_page))
+        .route(
+            "/objekte/schreiben/vorlagen/{name}",
+            get(template_download)
+                .post(template_upload)
+                .layer(DefaultBodyLimit::max(TEMPLATE_LIMIT + 16 * 1024)),
+        )
+        .route(
+            "/objekte/schreiben/vorlagen/{name}/zuruecksetzen",
+            post(template_reset),
+        )
+        .route("/objekte/schreiben/{id}", get(letter_page))
+        .route("/objekte/schreiben/{id}/pdf", get(pdf))
+        .route("/objekte/schreiben/{id}/tex", get(tex))
+        .route(
+            "/objekte/schreiben/{id}/bearbeiten",
+            get(edit_form).post(update),
+        )
+        .route("/objekte/schreiben/{id}/hinterlegen", post(record))
+        .route("/objekte/schreiben/{id}/loeschen", post(delete))
+        .route("/objekte/schreiben/health", get(web::health))
+        .route("/objekte/schreiben/static/app.css", get(web::css))
+}
+
+fn redirect_with(path: &str, notice: &str) -> Response {
+    Redirect::to(&format!("{path}?hinweis={}", encode(notice))).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NoticeQuery {
+    hinweis: String,
+    vertrag: Option<i32>,
+}
+
+fn reason_label(reason: &str) -> &'static str {
+    match reason {
+        "contract" => "Mietvertrag",
+        "graduated" => "Staffel",
+        "index" => "Index",
+        "comparable" => "Vergleichsmiete",
+        "modernization" => "Modernisierung",
+        "prepayment" => "Vorauszahlung",
+        "other" => "Sonstiges",
+        _ => "",
+    }
+}
+
+// Übersicht
+
+struct LetterRow {
+    id: i32,
+    contract_id: i32,
+    kind: &'static str,
+    tenant: String,
+    unit: String,
+    property: String,
+    date: String,
+    effective: String,
+    old: String,
+    new: String,
+    recorded: bool,
+}
+
+#[derive(Template)]
+#[template(path = "overview.html")]
+struct OverviewPage {
+    nav: &'static str,
+    errors: Vec<String>,
+    notice: String,
+    letters: Vec<LetterRow>,
+    contracts: Vec<Active>,
+    linked: bool,
+    sender_ok: bool,
+    filter: Option<i32>,
+}
+
+const LETTER_COLUMNS: &str = "id, contract_id, kind, tenant, unit, property,
+    to_char(letter_date, 'YYYY-MM-DD'), to_char(effective_month, 'YYYY-MM-DD'),
+    round(old_base * 100)::bigint, round(new_base * 100)::bigint,
+    round(prepayment * 100)::bigint, recorded, file, note, inputs,
+    to_char(created_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'),
+    to_char(updated_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI')";
+
+struct Letter {
+    id: i32,
+    contract_id: i32,
+    kind: Kind,
+    tenant: String,
+    unit: String,
+    property: String,
+    date: Date,
+    effective: Date,
+    old_base: i64,
+    new_base: i64,
+    prepayment: i64,
+    recorded: bool,
+    file: String,
+    note: String,
+    inputs: Input,
+    created: String,
+    updated: String,
+}
+
+fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
+    let date =
+        |index: usize| Date::parse(row.get(index)).ok_or_else(|| anyhow::anyhow!("Datum unlesbar"));
+    let kind: &str = row.get(2);
+    Ok(Letter {
+        id: row.get(0),
+        contract_id: row.get(1),
+        kind: Kind::from_code(kind).ok_or_else(|| anyhow::anyhow!("unbekannte Art {kind}"))?,
+        tenant: row.get(3),
+        unit: row.get(4),
+        property: row.get(5),
+        date: date(6)?,
+        effective: date(7)?,
+        old_base: row.get(8),
+        new_base: row.get(9),
+        prepayment: row.get(10),
+        recorded: row.get(11),
+        file: row.get(12),
+        note: row.get(13),
+        inputs: serde_json::from_value(row.get(14)).unwrap_or_default(),
+        created: row.get(15),
+        updated: row.get(16),
+    })
+}
+
+async fn load_letters(
+    db: &impl GenericClient,
+    contract: Option<i32>,
+) -> Result<Vec<Letter>, AppError> {
+    db.query(
+        &format!(
+            "SELECT {LETTER_COLUMNS} FROM rent_letters.letters
+             WHERE $1::int IS NULL OR contract_id = $1
+             ORDER BY letter_date DESC, id DESC"
+        ),
+        &[&contract],
+    )
+    .await?
+    .iter()
+    .map(letter_from)
+    .collect()
+}
+
+async fn load_letter(db: &impl GenericClient, id: i32) -> Result<Letter, AppError> {
+    let row = db
+        .query_opt(
+            &format!("SELECT {LETTER_COLUMNS} FROM rent_letters.letters WHERE id = $1"),
+            &[&id],
+        )
+        .await?
+        .ok_or(AppError::NotFound)?;
+    letter_from(&row)
+}
+
+async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>) -> PageResult {
+    let db = state.db().await?;
+    let letters = load_letters(&**db, query.vertrag).await?;
+    let contracts = contract::active(&**db).await?;
+    let sender = contract::sender(&**db).await?;
+    let linked = contracts.is_some();
+    render(&OverviewPage {
+        nav: "objekte",
+        errors: if linked {
+            Vec::new()
+        } else {
+            vec![NO_ACCESS.into()]
+        },
+        notice: query.hinweis,
+        letters: letters
+            .into_iter()
+            .map(|letter| LetterRow {
+                id: letter.id,
+                contract_id: letter.contract_id,
+                kind: letter.kind.label(),
+                tenant: letter.tenant,
+                unit: letter.unit,
+                property: letter.property,
+                date: letter.date.to_string(),
+                effective: letter.effective.short_month(),
+                old: euro(letter.old_base),
+                new: euro(letter.new_base),
+                recorded: letter.recorded,
+            })
+            .collect(),
+        contracts: contracts.unwrap_or_default(),
+        linked,
+        sender_ok: sender.is_complete(),
+        filter: query.vertrag,
+    })
+}
+
+async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -> PageResult {
+    let db = state.db().await?;
+    let mut table = Table::new(
+        "mietanpassungsschreiben",
+        &[
+            "id",
+            "art",
+            "mieter",
+            "einheit",
+            "objekt",
+            "datum",
+            "ab",
+            "kaltmiete_alt",
+            "kaltmiete_neu",
+            "vorauszahlung",
+            "hinterlegt",
+            "datei",
+            "vertrag_id",
+        ],
+    );
+    for letter in load_letters(&**db, None).await? {
+        table.rows.push(vec![
+            Cell::Int(Some(letter.id.into())),
+            Cell::Text(Some(letter.kind.label().into())),
+            Cell::Text(Some(letter.tenant)),
+            Cell::Text(Some(letter.unit)),
+            Cell::Text(Some(letter.property)),
+            Cell::Text(Some(letter.date.iso())),
+            Cell::Text(Some(letter.effective.iso())),
+            Cell::Money(Some(letter.old_base)),
+            Cell::Money(Some(letter.new_base)),
+            Cell::Money(Some(letter.prepayment)),
+            Cell::Text(Some(if letter.recorded { "ja" } else { "nein" }.into())),
+            Cell::Text(Some(format!("{}.pdf", letter.file))),
+            Cell::Int(Some(letter.contract_id.into())),
+        ]);
+    }
+    table.download(&query.format)
+}
+
+// Formular
+
+struct AmountRow {
+    from: String,
+    base: String,
+    prepayment: String,
+    reason: &'static str,
+    future: bool,
+}
+
+#[derive(Template)]
+#[template(path = "form.html")]
+struct FormPage {
+    nav: &'static str,
+    errors: Vec<String>,
+    warnings: Vec<String>,
+    facts: Vec<(String, String)>,
+    checked: bool,
+    art: &'static str,
+    label: &'static str,
+    kinds: Vec<(&'static str, &'static str)>,
+    contract_id: i32,
+    tenant: String,
+    unit: String,
+    property: String,
+    amounts: Vec<AmountRow>,
+    input: Input,
+    action: String,
+    letter_id: Option<i32>,
+}
+
+fn form_page(
+    kind: Kind,
+    contract: &Contract,
+    input: Input,
+    outcome: Option<Outcome>,
+    letter_id: Option<i32>,
+) -> PageResult {
+    let month = contract.today.first_of_month();
+    let outcome = outcome.unwrap_or_default();
+    let checked = !outcome.facts.is_empty() || !outcome.errors.is_empty();
+    let action = match letter_id {
+        Some(id) => format!("{BASE}/{id}/bearbeiten"),
+        None => format!("{BASE}/neu?vertrag={}&art={}", contract.id, kind.slug()),
+    };
+    render(&FormPage {
+        nav: "objekte",
+        errors: outcome.errors,
+        warnings: outcome.warnings,
+        facts: outcome.facts,
+        checked,
+        art: kind.slug(),
+        label: kind.label(),
+        kinds: Kind::ALL
+            .iter()
+            .map(|kind| (kind.slug(), kind.label()))
+            .collect(),
+        contract_id: contract.id,
+        tenant: contract.tenant.clone(),
+        unit: contract.unit.clone(),
+        property: contract.property.clone(),
+        amounts: contract
+            .history
+            .amounts
+            .iter()
+            .map(|amount| AmountRow {
+                from: amount.from.short_month(),
+                base: euro(amount.base),
+                prepayment: euro(amount.prepayment),
+                reason: reason_label(&amount.reason),
+                future: amount.from > month,
+            })
+            .collect(),
+        input,
+        action,
+        letter_id,
+    })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NewQuery {
+    vertrag: Option<i32>,
+    art: String,
+}
+
+async fn load_contract(db: &impl GenericClient, id: i32) -> Result<Contract, AppError> {
+    match contract::load(db, id).await {
+        Ok(Some(contract)) => Ok(contract),
+        Ok(None) => Err(AppError::NotFound),
+        Err(AppError::Internal(error))
+            if error
+                .downcast_ref::<tokio_postgres::Error>()
+                .is_some_and(is_missing_access) =>
+        {
+            Err(AppError::Internal(error.context(NO_ACCESS)))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Art aus der Adresse, sonst passend zu den vermerkten Sollmieten
+fn kind_for(art: &str, contract: &Contract) -> Kind {
+    Kind::from_slug(art).unwrap_or(if contract.history.has_reason("graduated") {
+        Kind::Graduated
+    } else if contract.history.has_reason("index") {
+        Kind::Index
+    } else {
+        Kind::Comparable
+    })
+}
+
+async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) -> PageResult {
+    let Some(id) = query.vertrag else {
+        return Ok(Redirect::to(&format!("{BASE}/")).into_response());
+    };
+    let db = state.db().await?;
+    let contract = load_contract(&**db, id).await?;
+    let kind = kind_for(&query.art, &contract);
+    let previous = load_letters(&**db, Some(id)).await?;
+    let last = previous.first().map(|letter| &letter.inputs);
+    let last_same_kind = previous
+        .iter()
+        .find(|letter| letter.kind == kind)
+        .map(|letter| &letter.inputs);
+    let input = Input::prefill(kind, &contract, last, last_same_kind);
+    form_page(kind, &contract, input, None, None)
+}
+
+async fn create(
+    State(state): State<Shared>,
+    Query(query): Query<NewQuery>,
+    Form(input): Form<Input>,
+) -> PageResult {
+    let id = query.vertrag.ok_or(AppError::NotFound)?;
+    let kind = Kind::from_slug(&query.art).ok_or(AppError::NotFound)?;
+    submit(&state, id, kind, input, None).await
+}
+
+async fn edit_form(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    let contract = load_contract(&**db, letter.contract_id).await?;
+    let mut input = letter.inputs;
+    input.hinterlegen = if letter.recorded {
+        "ja".into()
+    } else {
+        String::new()
+    };
+    form_page(letter.kind, &contract, input, None, Some(id))
+}
+
+async fn update(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Form(input): Form<Input>,
+) -> PageResult {
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    drop(db);
+    submit(&state, letter.contract_id, letter.kind, input, Some(id)).await
+}
+
+/// Prüft das Formular und erzeugt bei „Erzeugen“ ohne Fehler das Schreiben
+async fn submit(
+    state: &Shared,
+    contract_id: i32,
+    kind: Kind,
+    input: Input,
+    letter_id: Option<i32>,
+) -> PageResult {
+    let mut db = state.db().await?;
+    let contract = load_contract(&**db, contract_id).await?;
+    let sender = contract::sender(&**db).await?;
+    let mut outcome = form::evaluate(kind, &input, &contract, &sender);
+    if input.aktion != "erzeugen" {
+        return form_page(kind, &contract, input, Some(outcome), letter_id);
+    }
+    let Some(draft) = outcome.draft.take() else {
+        return form_page(kind, &contract, input, Some(outcome), letter_id);
+    };
+
+    let tex = match state
+        .templates
+        .render(kind.template(), &draft.context, None)
+    {
+        Ok(tex) => tex,
+        Err(error) => {
+            outcome
+                .errors
+                .push(format!("Vorlage {}: {error}", kind.template()));
+            return form_page(kind, &contract, input, Some(outcome), letter_id);
+        }
+    };
+    let pdf = match state.builder.build(&tex).await {
+        Ok(pdf) => pdf,
+        Err(error) => {
+            outcome.errors.push(error.to_string());
+            return form_page(kind, &contract, input, Some(outcome), letter_id);
+        }
+    };
+
+    let inputs = serde_json::to_value(&input)?;
+    let record = input.record();
+    let tx = db.transaction().await?;
+    let params = (
+        kind.code(),
+        &contract.tenant,
+        &contract.unit,
+        &contract.property,
+        draft.date.iso(),
+        draft.effective.iso(),
+    );
+    let (id, old_file) =
+        match letter_id {
+            None => {
+                let row = tx
+                .query_one(
+                    "INSERT INTO rent_letters.letters (contract_id, kind, tenant, unit, property,
+                         letter_date, effective_month, old_base, new_base, prepayment, inputs,
+                         note, recorded, file)
+                     VALUES ($1, $2, $3, $4, $5, $6::text::date, $7::text::date,
+                             $8::bigint / 100.0, $9::bigint / 100.0, $10::bigint / 100.0, $11,
+                             $12, $13, '')
+                     RETURNING id",
+                    &[
+                        &contract.id, &params.0, params.1, params.2, params.3, &params.4,
+                        &params.5, &draft.old_base, &draft.new_base, &draft.prepayment, &inputs,
+                        &draft.note, &record,
+                    ],
+                )
+                .await?;
+                (row.get::<_, i32>(0), None)
+            }
+            Some(id) => {
+                let row = tx
+                    .query_one(
+                        "UPDATE rent_letters.letters l SET kind = $2, tenant = $3, unit = $4,
+                         property = $5, letter_date = $6::text::date,
+                         effective_month = $7::text::date, old_base = $8::bigint / 100.0,
+                         new_base = $9::bigint / 100.0, prepayment = $10::bigint / 100.0,
+                         inputs = $11, note = $12, recorded = $13, updated_at = now()
+                     FROM rent_letters.letters o WHERE l.id = $1 AND o.id = l.id
+                     RETURNING o.file",
+                        &[
+                            &id,
+                            &params.0,
+                            params.1,
+                            params.2,
+                            params.3,
+                            &params.4,
+                            &params.5,
+                            &draft.old_base,
+                            &draft.new_base,
+                            &draft.prepayment,
+                            &inputs,
+                            &draft.note,
+                            &record,
+                        ],
+                    )
+                    .await?;
+                (id, Some(row.get::<_, String>(0)))
+            }
+        };
+    let file = Store::name(id, &draft.date.iso(), kind.label(), &contract.tenant);
+    tx.execute(
+        "UPDATE rent_letters.letters SET file = $2 WHERE id = $1",
+        &[&id, &file],
+    )
+    .await?;
+    if record && let Err(message) = record_amount(&*tx, contract.id, kind, &draft).await? {
+        drop(tx);
+        outcome.errors.push(message);
+        return form_page(kind, &contract, input, Some(outcome), letter_id);
+    }
+    state.files.save(&file, &tex, &pdf).await?;
+    tx.commit().await?;
+    if let Some(old) = old_file.filter(|old| *old != file && !old.is_empty())
+        && let Err(error) = state.files.delete(&old).await
+    {
+        eprintln!("Alte Dateien {old} nicht gelöscht: {error:#}");
+    }
+    let notice = if record {
+        format!(
+            "Schreiben erzeugt. Die neue Kaltmiete ab {} steht in der Eingangskontrolle.",
+            draft.effective.short_month()
+        )
+    } else {
+        "Schreiben erzeugt.".to_owned()
+    };
+    Ok(redirect_with(&format!("{BASE}/{id}"), &notice))
+}
+
+/// Trägt die neue Kaltmiete als Sollmiete in die Eingangskontrolle ein. Eine vorhandene
+/// Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung und ein
+/// vorhandener Vermerk bleiben. Fehlt das Recht dazu, kommt eine Meldung statt eines Fehlers.
+async fn record_amount(
+    db: &impl GenericClient,
+    contract_id: i32,
+    kind: Kind,
+    draft: &Draft,
+) -> Result<Result<(), String>, AppError> {
+    let result = db
+        .execute(
+            "INSERT INTO rent_check.amounts AS a
+                 (contract_id, valid_from, base_rent, prepayment, reason, note)
+             VALUES ($1, $2::text::date, $3::bigint / 100.0, $4::bigint / 100.0, $5, $6)
+             ON CONFLICT (contract_id, valid_from) DO UPDATE
+             SET base_rent = excluded.base_rent, reason = excluded.reason,
+                 note = coalesce(nullif(a.note, ''), excluded.note)",
+            &[
+                &contract_id,
+                &draft.effective.iso(),
+                &draft.new_base,
+                &draft.prepayment,
+                &kind.code(),
+                &draft.note,
+            ],
+        )
+        .await;
+    match result {
+        Ok(_) => Ok(Ok(())),
+        Err(error) if is_missing_access(&error) => Ok(Err(
+            "Die Eingangskontrolle nimmt noch keine Sollmieten von hier an (Rolle \
+             rent_check_amounts_writer). Den Stack neu starten, damit db-init sie einrichtet, \
+             oder ohne „In der Eingangskontrolle hinterlegen“ erzeugen."
+                .into(),
+        )),
+        Err(error) => Err(error.into()),
+    }
+}
+
+// Ein Schreiben
+
+#[derive(Template)]
+#[template(path = "letter.html")]
+struct LetterPage {
+    nav: &'static str,
+    errors: Vec<String>,
+    notice: String,
+    id: i32,
+    contract_id: i32,
+    label: &'static str,
+    art: &'static str,
+    tenant: String,
+    unit: String,
+    property: String,
+    date: String,
+    effective: String,
+    old: String,
+    new: String,
+    increase: String,
+    prepayment: String,
+    total: String,
+    recorded: bool,
+    note: String,
+    created: String,
+    updated: String,
+    file: String,
+    has_pdf: bool,
+    has_tex: bool,
+}
+
+async fn letter_page(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Query(query): Query<NoticeQuery>,
+) -> PageResult {
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    let has_pdf = state.files.exists(&letter.file, "pdf").await;
+    let has_tex = state.files.exists(&letter.file, "tex").await;
+    let errors = if has_pdf {
+        Vec::new()
+    } else {
+        vec![format!(
+            "Die Datei {}.pdf fehlt im Datenverzeichnis. „Bearbeiten“ und „Erzeugen“ legt sie neu an.",
+            letter.file
+        )]
+    };
+    render(&LetterPage {
+        nav: "objekte",
+        errors,
+        notice: query.hinweis,
+        id,
+        contract_id: letter.contract_id,
+        label: letter.kind.label(),
+        art: letter.kind.slug(),
+        tenant: letter.tenant,
+        unit: letter.unit,
+        property: letter.property,
+        date: letter.date.to_string(),
+        effective: letter.effective.to_string(),
+        old: euro(letter.old_base),
+        new: euro(letter.new_base),
+        increase: euro(letter.new_base - letter.old_base),
+        prepayment: euro(letter.prepayment),
+        total: euro(letter.new_base + letter.prepayment),
+        recorded: letter.recorded,
+        note: letter.note,
+        created: letter.created,
+        updated: letter.updated,
+        file: letter.file,
+        has_pdf,
+        has_tex,
+    })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct FileQuery {
+    download: Option<String>,
+}
+
+async fn file_response(
+    state: &Shared,
+    id: i32,
+    extension: &str,
+    content_type: &'static str,
+    download: bool,
+) -> PageResult {
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    let content = state
+        .files
+        .read(&letter.file, extension)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let name = letter.file.rsplit('/').next().unwrap_or("schreiben");
+    let disposition = format!(
+        "{}; filename=\"{name}.{extension}\"",
+        if download { "attachment" } else { "inline" }
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type.to_owned()),
+            (header::CONTENT_DISPOSITION, disposition),
+            // Der PDF-Viewer des Browsers braucht mehr als die strenge Vorgabe der Seiten
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "frame-ancestors 'none'".to_owned(),
+            ),
+        ],
+        content,
+    )
+        .into_response())
+}
+
+async fn pdf(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Query(query): Query<FileQuery>,
+) -> PageResult {
+    file_response(
+        &state,
+        id,
+        "pdf",
+        "application/pdf",
+        query.download.is_some(),
+    )
+    .await
+}
+
+async fn tex(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
+    file_response(&state, id, "tex", "application/x-tex; charset=utf-8", true).await
+}
+
+async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
+    let mut db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    let draft = Draft {
+        date: letter.date,
+        effective: letter.effective,
+        old_base: letter.old_base,
+        new_base: letter.new_base,
+        prepayment: letter.prepayment,
+        note: letter.note.clone(),
+        context: serde_json::Value::Null,
+    };
+    let tx = db.transaction().await?;
+    let path = format!("{BASE}/{id}");
+    if let Err(message) = record_amount(&*tx, letter.contract_id, letter.kind, &draft).await? {
+        return Ok(redirect_with(&path, &message));
+    }
+    tx.execute(
+        "UPDATE rent_letters.letters SET recorded = true WHERE id = $1",
+        &[&id],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(redirect_with(
+        &path,
+        &format!(
+            "Die neue Kaltmiete ab {} steht in der Eingangskontrolle.",
+            letter.effective.short_month()
+        ),
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConfirmForm {
+    bestaetigt: String,
+}
+
+async fn delete(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Form(form): Form<ConfirmForm>,
+) -> PageResult {
+    if form.bestaetigt != "ja" {
+        return Ok(redirect_with(
+            &format!("{BASE}/{id}"),
+            "Zum Löschen bitte das Häkchen setzen.",
+        ));
+    }
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    db.execute("DELETE FROM rent_letters.letters WHERE id = $1", &[&id])
+        .await?;
+    state.files.delete(&letter.file).await?;
+    Ok(redirect_with(
+        &format!("{BASE}/"),
+        "Schreiben und Dateien gelöscht. Eine hinterlegte Sollmiete bleibt in der Eingangskontrolle.",
+    ))
+}
+
+// Absender
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SenderForm {
+    name: String,
+    strasse: String,
+    plz: String,
+    ort: String,
+    telefon: String,
+    email: String,
+    iban: String,
+    bank: String,
+    unterschrift: String,
+    mehrere: String,
+}
+
+#[derive(Template)]
+#[template(path = "sender.html")]
+struct SenderPage {
+    nav: &'static str,
+    errors: Vec<String>,
+    notice: String,
+    sender: Sender,
+}
+
+async fn sender_page(State(state): State<Shared>, Query(query): Query<NoticeQuery>) -> PageResult {
+    let db = state.db().await?;
+    let sender = contract::sender(&**db).await?;
+    render(&SenderPage {
+        nav: "objekte",
+        errors: Vec::new(),
+        notice: query.hinweis,
+        sender,
+    })
+}
+
+async fn save_sender(State(state): State<Shared>, Form(form): Form<SenderForm>) -> PageResult {
+    let clean =
+        |value: &str, limit: usize| -> String { value.trim().chars().take(limit).collect() };
+    let sender = Sender {
+        name: clean(&form.name, 200),
+        street: clean(&form.strasse, 200),
+        postal_code: clean(&form.plz, 20),
+        city: clean(&form.ort, 100),
+        phone: clean(&form.telefon, 50),
+        email: clean(&form.email, 200),
+        iban: clean(&form.iban, 50),
+        bank: clean(&form.bank, 100),
+        signature: form
+            .unterschrift
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .take(4)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        plural: form.mehrere == "ja",
+    };
+    if !sender.is_complete() {
+        return render(&SenderPage {
+            nav: "objekte",
+            errors: vec!["Name, Straße, PLZ und Ort werden für den Briefkopf gebraucht.".into()],
+            notice: String::new(),
+            sender,
+        });
+    }
+    let db = state.db().await?;
+    db.execute(
+        "INSERT INTO rent_letters.sender AS s (id, name, street, postal_code, city, phone, email,
+             iban, bank, signature, plural)
+         VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (id) DO UPDATE SET name = $1, street = $2, postal_code = $3, city = $4,
+             phone = $5, email = $6, iban = $7, bank = $8, signature = $9, plural = $10",
+        &[
+            &sender.name,
+            &sender.street,
+            &sender.postal_code,
+            &sender.city,
+            &sender.phone,
+            &sender.email,
+            &sender.iban,
+            &sender.bank,
+            &sender.signature,
+            &sender.plural,
+        ],
+    )
+    .await?;
+    Ok(redirect_with(
+        &format!("{BASE}/absender"),
+        "Absender gespeichert.",
+    ))
+}
+
+// Vorlagen
+
+struct TemplateRow {
+    name: &'static str,
+    description: &'static str,
+    custom: bool,
+}
+
+#[derive(Template)]
+#[template(path = "templates.html")]
+struct TemplatesPage {
+    nav: &'static str,
+    errors: Vec<String>,
+    notice: String,
+    templates: Vec<TemplateRow>,
+    dir: String,
+}
+
+fn templates_view(state: &Shared, errors: Vec<String>, notice: String) -> PageResult {
+    render(&TemplatesPage {
+        nav: "objekte",
+        errors,
+        notice,
+        templates: TEMPLATES
+            .iter()
+            .map(|template| TemplateRow {
+                name: template.name,
+                description: template.description,
+                custom: state.templates.is_custom(template.name),
+            })
+            .collect(),
+        dir: state.templates.dir().display().to_string(),
+    })
+}
+
+async fn templates_page(
+    State(state): State<Shared>,
+    Query(query): Query<NoticeQuery>,
+) -> PageResult {
+    templates_view(&state, Vec::new(), query.hinweis)
+}
+
+async fn template_download(State(state): State<Shared>, Path(name): Path<String>) -> PageResult {
+    let source = state.templates.source(&name).ok_or(AppError::NotFound)?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/x-tex; charset=utf-8".to_owned(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        source,
+    )
+        .into_response())
+}
+
+/// Speichert eine eigene Vorlage, wenn alle Schreiben damit Beispieldaten fehlerfrei bauen
+async fn template_upload(
+    State(state): State<Shared>,
+    Path(name): Path<String>,
+    mut multipart: Multipart,
+) -> PageResult {
+    let path = state
+        .templates
+        .custom_path(&name)
+        .ok_or(AppError::NotFound)?;
+    let mut source = None;
+    while let Some(field) = multipart.next_field().await? {
+        if field.name() == Some("datei") {
+            source = Some(field.bytes().await?);
+        }
+    }
+    let error = |message: String| templates_view(&state, vec![message], String::new());
+    let Some(bytes) = source.filter(|bytes| !bytes.is_empty()) else {
+        return error("Bitte eine Datei auswählen.".into());
+    };
+    if bytes.len() > TEMPLATE_LIMIT {
+        return error(format!("{name}: Die Datei ist größer als 256 KB."));
+    }
+    let Ok(text) = String::from_utf8(bytes.to_vec()) else {
+        return error(format!("{name}: Die Datei ist nicht in UTF-8 gespeichert."));
+    };
+    let text = text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&text)
+        .replace("\r\n", "\n");
+
+    for kind in Kind::ALL {
+        if name != "rahmen.tex" && name != kind.template() {
+            continue;
+        }
+        let input = form::sample::input(kind);
+        let outcome = form::evaluate(
+            kind,
+            &input,
+            &form::sample::contract(),
+            &form::sample::sender(),
+        );
+        let draft = outcome
+            .draft
+            .ok_or_else(|| anyhow::anyhow!("Beispieldaten {kind:?} ungültig"))?;
+        let tex =
+            match state
+                .templates
+                .render(kind.template(), &draft.context, Some((&name, &text)))
+            {
+                Ok(tex) => tex,
+                Err(message) => return error(format!("{name}: {message}")),
+            };
+        match state.builder.build(&tex).await {
+            Ok(_) => {}
+            Err(BuildError::Latex(log)) => {
+                return error(format!(
+                    "{name} ergibt mit Beispieldaten für die {} kein PDF:\n{log}",
+                    kind.label()
+                ));
+            }
+            Err(other) => return error(other.to_string()),
+        }
+    }
+    let partial = path.with_extension("tex.neu");
+    tokio::fs::write(&partial, text.as_bytes()).await?;
+    tokio::fs::rename(&partial, &path).await?;
+    Ok(redirect_with(
+        &format!("{BASE}/vorlagen"),
+        &format!("{name} gespeichert. Neue Schreiben verwenden die eigene Vorlage."),
+    ))
+}
+
+async fn template_reset(State(state): State<Shared>, Path(name): Path<String>) -> PageResult {
+    let path = state
+        .templates
+        .custom_path(&name)
+        .ok_or(AppError::NotFound)?;
+    match tokio::fs::remove_file(&path).await {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(redirect_with(
+        &format!("{BASE}/vorlagen"),
+        &format!("{name}: wieder die mitgelieferte Vorlage."),
+    ))
+}

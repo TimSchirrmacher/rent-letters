@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Mietanpassungsschreiben{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>Mietanpassungsschreiben</h1>
+  <div class="actions">
+    <a class="button secondary" href="/objekte/">Objekte</a>
+    <a class="button secondary" href="/objekte/schreiben/vorlagen">Vorlagen</a>
+    <a class="button secondary" href="/objekte/schreiben/absender">Absender</a>
+  </div>
+</div>
+{% include "errors.html" %}
+{% if !notice.is_empty() %}<div class="notice">{{ notice }}</div>{% endif %}
+{% if !sender_ok %}
+<div class="notice">Vor dem ersten Schreiben bitte den <a href="/objekte/schreiben/absender">Absender</a> eintragen: Name und Anschrift für den Briefkopf.</div>
+{% endif %}
+
+<h2>Schreiben{% if filter.is_some() %} zu einem Mietverhältnis <a class="small" href="/objekte/schreiben/">alle zeigen</a>{% endif %}</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Datum</th><th>Art</th><th>Mieter</th><th class="hide-sm">Einheit</th><th>Ab</th><th class="num">Kaltmiete</th><th>Eingangskontrolle</th><th></th></tr></thead>
+  <tbody>
+  {% if letters.is_empty() %}<tr><td colspan="8" class="muted">Noch keine Schreiben. Unten ein Mietverhältnis und die Art wählen.</td></tr>{% endif %}
+  {% for l in letters %}
+    <tr>
+      <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}">{{ l.date }}</a></td>
+      <td><span class="chip">{{ l.kind }}</span></td>
+      <td><a href="/eingang/vertraege/{{ l.contract_id }}">{{ l.tenant }}</a></td>
+      <td class="hide-sm">{{ l.unit }}{% if !l.property.is_empty() %} <span class="muted small">· {{ l.property }}</span>{% endif %}</td>
+      <td class="nowrap">{{ l.effective }}</td>
+      <td class="num">{{ l.old }} → <b>{{ l.new }}</b></td>
+      <td>{% if l.recorded %}<span class="chip">hinterlegt</span>{% else %}<span class="chip none">nein</span>{% endif %}</td>
+      <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}/pdf">PDF</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hint">Export: <a href="/objekte/schreiben/export?format=csv">CSV</a> · <a href="/objekte/schreiben/export?format=json">JSON</a>. Die Dateien liegen im Volume des Stacks unter <code>schreiben/</code>.</p>
+
+{% if linked %}
+<h2>Neues Schreiben</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Objekt</th><th>Einheit</th><th>Mieter</th><th class="num">Kaltmiete</th><th class="hide-sm">Unverändert seit</th><th>Schreiben</th></tr></thead>
+  <tbody>
+  {% if contracts.is_empty() %}<tr><td colspan="6" class="muted">Keine laufenden Mietverhältnisse in der Eingangskontrolle.</td></tr>{% endif %}
+  {% for c in contracts %}
+    <tr>
+      <td>{{ c.property }}</td>
+      <td>{{ c.unit }}</td>
+      <td><a href="/eingang/vertraege/{{ c.id }}">{{ c.tenant }}</a>{% if !c.next.is_empty() %}<div class="muted small">{{ c.next }}</div>{% endif %}</td>
+      <td class="num">{{ c.rent() }}</td>
+      <td class="hide-sm">{{ c.since }}</td>
+      <td>
+        <div class="letter-kinds">
+          <a class="chip{% if !c.graduated %} off{% endif %}" href="/objekte/schreiben/neu?vertrag={{ c.id }}&amp;art=staffel">Staffel</a>
+          <a class="chip{% if !c.indexed %} off{% endif %}" href="/objekte/schreiben/neu?vertrag={{ c.id }}&amp;art=index">Index</a>
+          <a class="chip{% if c.graduated || c.indexed %} off{% endif %}" href="/objekte/schreiben/neu?vertrag={{ c.id }}&amp;art=vergleich">Vergleichsmiete</a>
+          <a class="small" href="/objekte/schreiben/?vertrag={{ c.id }}">bisherige</a>
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="hint">
+  Hervorgehoben ist, was zu den Sollmieten in der Eingangskontrolle passt: Staffel, wenn dort Staffeln vermerkt sind, Index bei vermerkter Indexmiete, sonst die Vergleichsmiete.
+  Staffel- und Indexmiete muss der Mietvertrag vorsehen.
+</p>
+{% endif %}
+{% endblock %}
