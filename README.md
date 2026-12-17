@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.12.2 (2026-12-17)
+
+- Menü: Zähler unter Objekte
+
 ### 0.12.1 (2026-12-17)
 
 - Menü Objekte mit Untermenü Mietverträge
