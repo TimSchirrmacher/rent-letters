@@ -15,7 +15,7 @@
 <div class="notice">Vor dem ersten Schreiben bitte den <a href="/objekte/schreiben/absender">Absender</a> eintragen: Name und Anschrift für den Briefkopf.</div>
 {% endif %}
 
-<h2>Schreiben{% if filter.is_some() %} zu einem Mietverhältnis <a class="small" href="/objekte/schreiben/">alle zeigen</a>{% endif %}</h2>
+<h2>Schreiben{% if let Some(id) = filter %} an {% if filter_label.is_empty() %}Mietverhältnis {{ id }}{% else %}<a href="/eingang/vertraege/{{ id }}">{{ filter_label }}</a>{% endif %} <a class="small" href="/objekte/schreiben/">alle zeigen</a>{% endif %}</h2>
 <div class="table-wrap">
 <table>
   <thead><tr><th>Datum</th><th>Art</th><th>Mieter</th><th class="hide-sm">Einheit</th><th>Ab</th><th class="num">Kaltmiete</th><th>Eingangskontrolle</th><th></th></tr></thead>

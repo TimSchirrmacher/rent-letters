@@ -133,6 +133,8 @@ struct OverviewPage {
     linked: bool,
     sender_ok: bool,
     filter: Option<i32>,
+    /// Gefiltertes Mietverhältnis, z. B. „Anna Muster · WE 1 · Musterstraße 1“
+    filter_label: String,
     automation: crate::auto::Settings,
 }
 
@@ -230,6 +232,25 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
     let contracts = contract::active(&**db).await?;
     let sender = contract::sender(&**db).await?;
     let linked = contracts.is_some();
+    let filter_label = query
+        .vertrag
+        .and_then(|id| {
+            let parts = match contracts.iter().flatten().find(|c| c.id == id) {
+                Some(c) => vec![c.tenant.clone(), c.unit.clone(), c.property.clone()],
+                None => {
+                    let l = letters.iter().find(|l| l.contract_id == id)?;
+                    vec![l.tenant.clone(), l.unit.clone(), l.property.clone()]
+                }
+            };
+            Some(
+                parts
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            )
+        })
+        .unwrap_or_default();
     render(&OverviewPage {
         nav: "objekte",
         errors: if linked {
@@ -263,6 +284,7 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
         linked,
         sender_ok: sender.is_complete(),
         filter: query.vertrag,
+        filter_label,
         automation: crate::auto::settings(&**db).await?,
     })
 }
