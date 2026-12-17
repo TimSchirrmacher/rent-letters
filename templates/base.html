@@ -22,7 +22,12 @@
       </div>
     </div>
     <a href="/eingang/">Eingangskontrolle</a>
-    <a href="/objekte/"{% if nav == "objekte" %} class="active"{% endif %}>Objekte</a>
+    <div class="menu">
+      <a href="/objekte/" aria-haspopup="true"{% if nav == "objekte" %} class="active"{% endif %}>Objekte</a>
+      <div class="submenu">
+        <a href="/vertraege/">Mietverträge</a>
+      </div>
+    </div>
     <a href="/nebenkosten/">Nebenkosten</a>
     <a href="/aufgaben/">Aufgaben</a>
   </nav>
