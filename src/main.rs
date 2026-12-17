@@ -1,3 +1,4 @@
+mod auto;
 mod builder;
 mod config;
 mod contract;
@@ -26,6 +27,7 @@ Verwendung: rent-letters <Befehl>
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_agreements.sql"),
+    include_str!("../migrations/0003_automatic.sql"),
 ];
 
 fn main() -> ExitCode {
@@ -54,6 +56,7 @@ fn run() -> Result<()> {
         let state = web::AppState::new(&config)?;
         state.files.prepare().await?;
         migrate::migrate(&state.pool, "rent_letters", MIGRATIONS).await;
+        auto::spawn(state.clone());
         web::serve(config.port, pages::router(), state).await
     })
 }

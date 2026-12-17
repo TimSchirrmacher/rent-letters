@@ -42,6 +42,7 @@ pub fn router() -> Router<Shared> {
             "/objekte/schreiben/absender",
             get(sender_page).post(save_sender),
         )
+        .route("/objekte/schreiben/automatik", post(save_automation))
         .route("/objekte/schreiben/vorlagen", get(templates_page))
         .route(
             "/objekte/schreiben/vorlagen/{name}",
@@ -115,6 +116,9 @@ struct LetterRow {
     old: String,
     new: String,
     recorded: bool,
+    automatic: bool,
+    /// „bis 28.12.2026 zustellen“, leer ohne Frist
+    send_by: String,
 }
 
 #[derive(Template)]
@@ -128,6 +132,7 @@ struct OverviewPage {
     linked: bool,
     sender_ok: bool,
     filter: Option<i32>,
+    automation: crate::auto::Settings,
 }
 
 const LETTER_COLUMNS: &str = "id, contract_id, kind, tenant, unit, property,
@@ -135,26 +140,31 @@ const LETTER_COLUMNS: &str = "id, contract_id, kind, tenant, unit, property,
     round(old_base * 100)::bigint, round(new_base * 100)::bigint,
     round(prepayment * 100)::bigint, recorded, file, note, inputs,
     to_char(created_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'),
-    to_char(updated_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI')";
+    to_char(updated_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'), automatic,
+    to_char(send_by, 'YYYY-MM-DD')";
 
-struct Letter {
-    id: i32,
-    contract_id: i32,
-    kind: Kind,
-    tenant: String,
-    unit: String,
-    property: String,
-    date: Date,
-    effective: Date,
-    old_base: i64,
-    new_base: i64,
-    prepayment: i64,
-    recorded: bool,
-    file: String,
-    note: String,
-    inputs: Input,
-    created: String,
-    updated: String,
+pub(crate) struct Letter {
+    pub(crate) id: i32,
+    pub(crate) contract_id: i32,
+    pub(crate) kind: Kind,
+    pub(crate) tenant: String,
+    pub(crate) unit: String,
+    pub(crate) property: String,
+    pub(crate) date: Date,
+    pub(crate) effective: Date,
+    pub(crate) old_base: i64,
+    pub(crate) new_base: i64,
+    pub(crate) prepayment: i64,
+    pub(crate) recorded: bool,
+    pub(crate) file: String,
+    pub(crate) note: String,
+    pub(crate) inputs: Input,
+    pub(crate) created: String,
+    pub(crate) updated: String,
+    /// Von der Automatik erzeugt
+    pub(crate) automatic: bool,
+    /// Beim Mieter spätestens am
+    pub(crate) send_by: Option<Date>,
 }
 
 fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
@@ -179,10 +189,12 @@ fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
         inputs: serde_json::from_value(row.get(14)).unwrap_or_default(),
         created: row.get(15),
         updated: row.get(16),
+        automatic: row.get(17),
+        send_by: row.get::<_, Option<&str>>(18).and_then(Date::parse),
     })
 }
 
-async fn load_letters(
+pub(crate) async fn load_letters(
     db: &impl GenericClient,
     contract: Option<i32>,
 ) -> Result<Vec<Letter>, AppError> {
@@ -239,13 +251,73 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                 old: euro(letter.old_base),
                 new: euro(letter.new_base),
                 recorded: letter.recorded,
+                automatic: letter.automatic,
+                send_by: letter
+                    .send_by
+                    .map(|date| format!("zustellen bis {date}"))
+                    .unwrap_or_default(),
             })
             .collect(),
         contracts: contracts.unwrap_or_default(),
         linked,
         sender_ok: sender.is_complete(),
         filter: query.vertrag,
+        automation: crate::auto::settings(&**db).await?,
     })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AutomationForm {
+    staffel: String,
+    staffel_tage: String,
+    index: String,
+    index_tage: String,
+}
+
+/// Speichert die Einstellungen der Automatik und startet gleich einen Lauf
+async fn save_automation(
+    State(state): State<Shared>,
+    Form(form): Form<AutomationForm>,
+) -> PageResult {
+    let days = |text: &str, label: &str| -> Result<i32, String> {
+        text.trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|days| (0..=365).contains(days))
+            .ok_or_else(|| format!("Vorlauf {label}: bitte 0 bis 365 Tage angeben."))
+    };
+    let (graduated_days, index_days) = match (
+        days(&form.staffel_tage, "Staffel-Erinnerung"),
+        days(&form.index_tage, "Indexanpassung"),
+    ) {
+        (Ok(graduated), Ok(index)) => (graduated, index),
+        (Err(message), _) | (_, Err(message)) => {
+            return Ok(redirect_with(&format!("{BASE}/"), &message));
+        }
+    };
+    state
+        .db()
+        .await?
+        .execute(
+            "UPDATE rent_letters.automation SET graduated = $1, graduated_lead_days = $2,
+                 indexed = $3, index_lead_days = $4",
+            &[
+                &(form.staffel == "ja"),
+                &graduated_days,
+                &(form.index == "ja"),
+                &index_days,
+            ],
+        )
+        .await?;
+    crate::auto::run_logged(&state).await;
+    let result = crate::auto::settings(&**state.db().await?)
+        .await?
+        .last_result;
+    Ok(redirect_with(
+        &format!("{BASE}/"),
+        &format!("Einstellungen gespeichert. Lauf: {result}."),
+    ))
 }
 
 async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -> PageResult {
@@ -417,7 +489,7 @@ struct NewQuery {
     art: String,
 }
 
-async fn load_contract(db: &impl GenericClient, id: i32) -> Result<Contract, AppError> {
+pub(crate) async fn load_contract(db: &impl GenericClient, id: i32) -> Result<Contract, AppError> {
     match contract::load(db, id).await {
         Ok(Some(contract)) => Ok(contract),
         Ok(None) => Err(AppError::NotFound),
@@ -514,18 +586,46 @@ async fn submit(
     input: Input,
     letter_id: Option<i32>,
 ) -> PageResult {
-    let mut db = state.db().await?;
+    let db = state.db().await?;
     let contract = load_contract(&**db, contract_id).await?;
     let sender = contract::sender(&**db).await?;
-    let mut outcome = form::evaluate(kind, &input, &contract, &sender);
+    drop(db);
     let sender_ok = sender.is_complete();
     if input.aktion != "erzeugen" {
+        let outcome = form::evaluate(kind, &input, &contract, &sender);
         return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
     }
-    let Some(draft) = outcome.draft.take() else {
-        return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
-    };
+    match produce(state, &contract, &sender, kind, &input, letter_id, false).await? {
+        Ok((id, notice)) => Ok(redirect_with(&format!("{BASE}/{id}"), &notice)),
+        Err(outcome) => form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok),
+    }
+}
 
+/// Bis dann soll ein Schreiben beim Mieter sein: bei Index und Vergleichsmiete der Zugang,
+/// bei einer Staffel ein Monat vor der Stufe, bei Vereinbarungen keine Frist
+fn send_by(kind: Kind, input: &Input, effective: Date) -> Option<Date> {
+    match kind {
+        Kind::Index | Kind::Comparable => Date::parse(&input.zugang),
+        Kind::Graduated => Some(effective.add_months(-1)),
+        Kind::GraduatedAgreement | Kind::IndexAgreement => None,
+    }
+}
+
+/// Prüft die Eingaben, baut das PDF und speichert das Schreiben, neu oder als neue Fassung von
+/// `letter_id`. Ok(Err(…)): Fehler in den Eingaben, die Meldungen stehen im Ergebnis.
+pub(crate) async fn produce(
+    state: &Shared,
+    contract: &Contract,
+    sender: &Sender,
+    kind: Kind,
+    input: &Input,
+    letter_id: Option<i32>,
+    automatic: bool,
+) -> Result<Result<(i32, String), Outcome>, AppError> {
+    let mut outcome = form::evaluate(kind, input, contract, sender);
+    let Some(draft) = outcome.draft.take() else {
+        return Ok(Err(outcome));
+    };
     let tex = match state
         .templates
         .render(kind.template(), &draft.context, None)
@@ -535,19 +635,21 @@ async fn submit(
             outcome
                 .errors
                 .push(format!("Vorlage {}: {error}", kind.template()));
-            return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
+            return Ok(Err(outcome));
         }
     };
     let pdf = match state.builder.build(&tex).await {
         Ok(pdf) => pdf,
         Err(error) => {
             outcome.errors.push(error.to_string());
-            return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
+            return Ok(Err(outcome));
         }
     };
 
-    let inputs = serde_json::to_value(&input)?;
+    let mut db = state.db().await?;
+    let inputs = serde_json::to_value(input)?;
     let record = input.record();
+    let send_by = send_by(kind, input, draft.effective).map(Date::iso);
     let tx = db.transaction().await?;
     let params = (
         kind.code(),
@@ -557,69 +659,84 @@ async fn submit(
         draft.date.iso(),
         draft.effective.iso(),
     );
-    let (id, old_file) =
-        match letter_id {
-            None => {
-                let row = tx
+    let (id, old_file) = match letter_id {
+        None => {
+            let row = tx
                 .query_one(
                     "INSERT INTO rent_letters.letters (contract_id, kind, tenant, unit, property,
                          letter_date, effective_month, old_base, new_base, prepayment, inputs,
-                         note, recorded, file)
+                         note, recorded, file, automatic, send_by)
                      VALUES ($1, $2, $3, $4, $5, $6::text::date, $7::text::date,
                              $8::bigint / 100.0, $9::bigint / 100.0, $10::bigint / 100.0, $11,
-                             $12, $13, '')
+                             $12, $13, '', $14, $15::text::date)
                      RETURNING id",
                     &[
-                        &contract.id, &params.0, params.1, params.2, params.3, &params.4,
-                        &params.5, &draft.old_base, &draft.new_base, &draft.prepayment, &inputs,
-                        &draft.note, &record,
+                        &contract.id,
+                        &params.0,
+                        params.1,
+                        params.2,
+                        params.3,
+                        &params.4,
+                        &params.5,
+                        &draft.old_base,
+                        &draft.new_base,
+                        &draft.prepayment,
+                        &inputs,
+                        &draft.note,
+                        &record,
+                        &automatic,
+                        &send_by,
                     ],
                 )
                 .await?;
-                (row.get::<_, i32>(0), None)
-            }
-            Some(id) => {
-                let row = tx
-                    .query_one(
-                        "UPDATE rent_letters.letters l SET kind = $2, tenant = $3, unit = $4,
+            (row.get::<_, i32>(0), None)
+        }
+        Some(id) => {
+            let row = tx
+                .query_one(
+                    "UPDATE rent_letters.letters l SET kind = $2, tenant = $3, unit = $4,
                          property = $5, letter_date = $6::text::date,
                          effective_month = $7::text::date, old_base = $8::bigint / 100.0,
                          new_base = $9::bigint / 100.0, prepayment = $10::bigint / 100.0,
-                         inputs = $11, note = $12, recorded = $13, updated_at = now()
+                         inputs = $11, note = $12, recorded = $13, send_by = $14::text::date,
+                         updated_at = now()
                      FROM rent_letters.letters o WHERE l.id = $1 AND o.id = l.id
                      RETURNING o.file",
-                        &[
-                            &id,
-                            &params.0,
-                            params.1,
-                            params.2,
-                            params.3,
-                            &params.4,
-                            &params.5,
-                            &draft.old_base,
-                            &draft.new_base,
-                            &draft.prepayment,
-                            &inputs,
-                            &draft.note,
-                            &record,
-                        ],
-                    )
-                    .await?;
-                (id, Some(row.get::<_, String>(0)))
-            }
-        };
+                    &[
+                        &id,
+                        &params.0,
+                        params.1,
+                        params.2,
+                        params.3,
+                        &params.4,
+                        &params.5,
+                        &draft.old_base,
+                        &draft.new_base,
+                        &draft.prepayment,
+                        &inputs,
+                        &draft.note,
+                        &record,
+                        &send_by,
+                    ],
+                )
+                .await?;
+            (id, Some(row.get::<_, String>(0)))
+        }
+    };
     let file = Store::name(id, &draft.date.iso(), kind.label(), &contract.tenant);
     tx.execute(
         "UPDATE rent_letters.letters SET file = $2 WHERE id = $1",
         &[&id, &file],
     )
     .await?;
-    let entries = draft.entries(kind, &input, &contract.history);
+    let entries = draft.entries(kind, input, &contract.history);
     if record && let Err(message) = record_entries(&*tx, contract.id, &entries).await? {
         drop(tx);
         outcome.errors.push(message);
-        return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
+        return Ok(Err(outcome));
     }
+    // Der Aufgaben-Service legt daraus die Aufgabe zum Verschicken an
+    tx.batch_execute("NOTIFY rent_letters_changed").await?;
     state.files.save(&file, &tex, &pdf).await?;
     tx.commit().await?;
     if let Some(old) = old_file.filter(|old| *old != file && !old.is_empty())
@@ -632,7 +749,7 @@ async fn submit(
     } else {
         "Schreiben erzeugt.".to_owned()
     };
-    Ok(redirect_with(&format!("{BASE}/{id}"), &notice))
+    Ok(Ok((id, notice)))
 }
 
 const NO_WRITE: &str = "Die Eingangskontrolle nimmt noch keine Sollmieten und Vertragsarten von \
@@ -954,6 +1071,7 @@ async fn delete(
     let letter = load_letter(&**db, id).await?;
     db.execute("DELETE FROM rent_letters.letters WHERE id = $1", &[&id])
         .await?;
+    db.batch_execute("NOTIFY rent_letters_changed").await?;
     state.files.delete(&letter.file).await?;
     Ok(redirect_with(
         &format!("{BASE}/"),

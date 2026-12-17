@@ -24,7 +24,7 @@
   {% for l in letters %}
     <tr>
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}">{{ l.date }}</a></td>
-      <td><span class="chip">{{ l.kind }}</span></td>
+      <td><span class="chip">{{ l.kind }}</span>{% if l.automatic %} <span class="chip off">automatisch</span>{% endif %}{% if !l.send_by.is_empty() %}<div class="muted small">{{ l.send_by }}</div>{% endif %}</td>
       <td><a href="/eingang/vertraege/{{ l.contract_id }}">{{ l.tenant }}</a></td>
       <td class="hide-sm">{{ l.unit }}{% if !l.property.is_empty() %} <span class="muted small">· {{ l.property }}</span>{% endif %}</td>
       <td class="nowrap">{{ l.effective }}</td>
@@ -37,6 +37,16 @@
 </table>
 </div>
 <p class="hint">Export: <a href="/objekte/schreiben/export?format=csv">CSV</a> · <a href="/objekte/schreiben/export?format=json">JSON</a>. Die Dateien liegen im Volume des Stacks unter <code>schreiben/</code>.</p>
+
+<h2>Automatische Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Die Erinnerung an die nächste Stufe einer Staffelmiete entsteht so viele Tage vor der Stufe. Die Anpassung einer Indexmiete entsteht so viele Tage vor dem letzten Zugangstag für die frühestmögliche Anpassung, mit dem zuletzt veröffentlichten Indexwert.</span><span>Geprüft wird beim Start und danach stündlich. Je Stufe und Anpassung entsteht ein Schreiben nur einmal, in die Eingangskontrolle wird nichts eingetragen: Nach dem Verschicken auf der Seite des Schreibens hinterlegen.</span></span></span></h2>
+<form class="panel filters" method="post" action="/objekte/schreiben/automatik">
+  <label class="check"><input class="toggle" type="checkbox" role="switch" name="staffel" value="ja"{% if automation.graduated %} checked{% endif %}> Staffel-Erinnerungen</label>
+  <label>Vorlauf in Tagen vor der Stufe <input name="staffel_tage" value="{{ automation.graduated_lead_days }}" inputmode="numeric" required></label>
+  <label class="check"><input class="toggle" type="checkbox" role="switch" name="index" value="ja"{% if automation.indexed %} checked{% endif %}> Indexanpassungen</label>
+  <label>Vorlauf in Tagen vor dem letzten Zugangstag <input name="index_tage" value="{{ automation.index_lead_days }}" inputmode="numeric" required></label>
+  <div class="actions"><button type="submit">Speichern und prüfen</button></div>
+</form>
+{% if !automation.last_run.is_empty() %}<p class="hint">Letzter Lauf {{ automation.last_run }}: {{ automation.last_result }}</p>{% endif %}
 
 {% if linked %}
 <h2>Neues Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Hervorgehoben ist, was zur Vertragsart passt: bei einer Staffelmiete die Erinnerung an die nächste Stufe, bei einer Indexmiete die Anpassung, sonst die Vergleichsmiete oder eine Vereinbarung, die den normalen Mietvertrag in eine Staffel- oder Indexmiete überführt.</span><span>Die Vertragsart steht beim Mietverhältnis in der Eingangskontrolle. Ohne Eintrag gilt sie als normaler Mietvertrag, es sei denn, die Sollmieten sind als Staffel oder Index vermerkt.</span><span>„Nächste Möglichkeit“: frühester Zugang des Schreibens und frühester Monat der neuen Miete, wenn keine Änderung mehr vereinbart ist. Erhöhungen nach Modernisierung zählen dabei nicht.</span></span></span></h2>

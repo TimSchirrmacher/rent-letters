@@ -24,6 +24,8 @@ Den Absender (Name, Anschrift, Telefon, E-Mail, IBAN, Unterschrift, „wir“ od
 
 Die Übersicht listet alle Schreiben (Export als CSV oder JSON) und die laufenden Mietverhältnisse mit Links für ein neues Schreiben. Je Schreiben: PDF ansehen und herunterladen, LaTeX herunterladen, bearbeiten und neu erzeugen, löschen. Links dorthin gibt es auch bei den Einheiten in [properties](https://github.com/TimSchirrmacher/properties) und beim Mietverhältnis in rent-check.
 
+Automatische Schreiben: Der Service erzeugt die Staffel-Erinnerung selbst, eine einstellbare Zahl von Tagen vor der Stufe (Standard 60), und die Anpassung einer Indexmiete eine einstellbare Zahl von Tagen vor dem letzten Zugangstag für die frühestmögliche Anpassung (Standard 30), mit dem zuletzt veröffentlichten Indexwert und diesem Tag als Zugang. Geprüft wird eine Minute nach dem Start, danach stündlich und nach dem Speichern der Einstellungen in der Übersicht; das Ergebnis des letzten Laufs steht dort. Je Stufe bzw. Anpassung entsteht ein Schreiben nur einmal, es trägt nichts in die Eingangskontrolle ein und ist in der Liste als „automatisch“ markiert. Jedes Schreiben speichert, bis wann es beim Mieter sein soll (`send_by`); nach jeder Änderung an den Schreiben kommt `NOTIFY rent_letters_changed`.
+
 Die Schreiben sind Vorlagen und keine Rechtsberatung; vor dem Versand bitte lesen.
 
 ## Dateien
@@ -90,7 +92,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 ## Datenbank
 
-Schema `rent_letters`, siehe [migrations/](migrations): Absender und die Liste der Schreiben mit allen Eingaben. Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (`INSERT` und `UPDATE` auf `rent_check.amounts` und `rent_check.terms`, dazu `DELETE` auf die Aufteilung `rent_check.amount_parts`). Den amtlichen Verbraucherpreisindex liest er über `index_reader` aus dem Schema `indices` von index-sync. Gibt es Vertragsart, Komponenten, Indexmonat oder Indexwerte noch nicht, arbeitet der Service ohne sie. Alle Rollen richtet db-init in immobilien-stack ein.
+Schema `rent_letters`, siehe [migrations/](migrations): Absender, Einstellungen der Automatik (`automation`) und die Liste der Schreiben mit allen Eingaben. Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (`INSERT` und `UPDATE` auf `rent_check.amounts` und `rent_check.terms`, dazu `DELETE` auf die Aufteilung `rent_check.amount_parts`). Den amtlichen Verbraucherpreisindex liest er über `index_reader` aus dem Schema `indices` von index-sync. Gibt es Vertragsart, Komponenten, Indexmonat oder Indexwerte noch nicht, arbeitet der Service ohne sie. Alle Rollen richtet db-init in immobilien-stack ein.
 
 ## Konfiguration
 
