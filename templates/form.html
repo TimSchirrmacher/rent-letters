@@ -176,10 +176,10 @@
 
   {% if art == "vergleich" %}
   <fieldset>
-    <legend>Begründung (§ 558a BGB)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Ausgefüllt werden muss nur der Teil der gewählten Begründung. Gutachten und Datenbankauskunft gehören als Anlage zum Schreiben.</span></span></legend>
+    <legend>Begründung (§ 558a BGB)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Sichtbar sind nur die Felder der gewählten Begründung; Eingaben zu den anderen bleiben erhalten. Gutachten und Datenbankauskunft gehören als Anlage zum Schreiben.</span></span></legend>
     <div class="fields">
       <label>Begründung mit
-        <select name="begruendung">
+        <select name="begruendung" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="main" hx-target="main" hx-swap="outerHTML">
           <option value="mietspiegel"{% if input.begruendung == "mietspiegel" %} selected{% endif %}>Mietspiegel</option>
           <option value="wohnungen"{% if input.begruendung == "wohnungen" %} selected{% endif %}>drei Vergleichswohnungen</option>
           <option value="gutachten"{% if input.begruendung == "gutachten" %} selected{% endif %}>Gutachten eines Sachverständigen</option>
@@ -187,8 +187,8 @@
         </select>
       </label>
     </div>
-    <strong class="small">Mietspiegel</strong>
-    <div class="fields">
+    {% if input.begruendung == "mietspiegel" %}
+        <div class="fields">
       <label class="wide">Name, wie er im Satz „auf den … “ steht <input name="mietspiegel" value="{{ input.mietspiegel }}" placeholder="Mietspiegel der Stadt Musterstadt 2025" maxlength="200"></label>
       <label class="check"><input type="checkbox" name="mietspiegel_qualifiziert" value="ja"{% if input.mietspiegel_qualifiziert == "ja" %} checked{% endif %}> qualifizierter Mietspiegel</label>
       <label class="wide">Einordnung der Wohnung <input name="einordnung" value="{{ input.einordnung }}" placeholder="z. B. Baujahr 1960–1977, mittlere Lage, Feld C4" maxlength="300"></label>
@@ -196,8 +196,11 @@
       <label>Spanne bis €/m² <input name="spanne_bis" value="{{ input.spanne_bis }}" inputmode="decimal"></label>
       <label class="wide">Erläuterung, z. B. Zu- und Abschläge <textarea name="erlaeuterung" rows="3">{{ input.erlaeuterung }}</textarea></label>
     </div>
+    {% else %}
+    <input type="hidden" name="mietspiegel" value="{{ input.mietspiegel }}"><input type="hidden" name="einordnung" value="{{ input.einordnung }}"><input type="hidden" name="spanne_von" value="{{ input.spanne_von }}"><input type="hidden" name="spanne_bis" value="{{ input.spanne_bis }}">{% if input.mietspiegel_qualifiziert == "ja" %}<input type="hidden" name="mietspiegel_qualifiziert" value="ja">{% endif %}<textarea name="erlaeuterung" hidden>{{ input.erlaeuterung }}</textarea>
+    {% endif %}
+    {% if input.begruendung == "wohnungen" %}
     <div id="wohnungen-block">
-    <strong class="small">Vergleichswohnungen</strong>
     <label>Mindestens drei, eine je Zeile: Anschrift, Geschoss, Fläche, Miete je m² <textarea name="wohnungen" rows="4">{{ input.wohnungen }}</textarea></label>
     {% if !comparables.is_empty() %}
     <div class="own-homes">
@@ -210,14 +213,30 @@
     </div>
     {% endif %}
     </div>
-    <strong class="small">Gutachten oder Mietdatenbank</strong>
+    {% else %}
+    <textarea name="wohnungen" hidden>{{ input.wohnungen }}</textarea>
+    {% endif %}
+    {% if input.begruendung == "gutachten" %}
     <div class="fields">
       <label>Sachverständiger <input name="gutachter" value="{{ input.gutachter }}" maxlength="200"></label>
       <label>Gutachten vom <input type="date" name="gutachten_vom" value="{{ input.gutachten_vom }}"></label>
+    </div>
+    {% else %}
+    <input type="hidden" name="gutachter" value="{{ input.gutachter }}"><input type="hidden" name="gutachten_vom" value="{{ input.gutachten_vom }}">
+    {% endif %}
+    {% if input.begruendung == "datenbank" %}
+    <div class="fields">
       <label>Mietdatenbank <input name="datenbank" value="{{ input.datenbank }}" maxlength="200"></label>
       <label>Auskunft vom <input type="date" name="auskunft_vom" value="{{ input.auskunft_vom }}"></label>
     </div>
+    {% else %}
+    <input type="hidden" name="datenbank" value="{{ input.datenbank }}"><input type="hidden" name="auskunft_vom" value="{{ input.auskunft_vom }}">
+    {% endif %}
+    {% if input.begruendung != "mietspiegel" %}
     <label>Gibt es einen qualifizierten Mietspiegel, die Begründung aber nutzt etwas anderes: seine Angaben für die Wohnung (§ 558a Abs. 3 BGB) <textarea name="qualifizierter_mietspiegel" rows="2">{{ input.qualifizierter_mietspiegel }}</textarea></label>
+    {% else %}
+    <textarea name="qualifizierter_mietspiegel" hidden>{{ input.qualifizierter_mietspiegel }}</textarea>
+    {% endif %}
   </fieldset>
   {% endif %}
 
