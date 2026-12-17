@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.13.1 (2026-12-17)
+
+- Automatische Schreiben: je Art eine Zeile mit Schalter, Beschreibung und Vorlauf, letzter Lauf neben dem Speichern-Knopf
+
 ### 0.13.0 (2026-12-17)
 
 - Schreiben: nur zur Vertragsart passende Arten wählbar, Rest ausgegraut
