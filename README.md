@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.13.4 (2026-12-17)
+
+- Übersicht: Link „andere“ entfernt, nur passende Schreiben
+
 ### 0.13.3 (2026-12-17)
 
 - Neues Schreiben: nach Objekt filterbar
