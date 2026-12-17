@@ -29,7 +29,7 @@
       <td class="hide-sm">{{ l.unit }}{% if !l.property.is_empty() %} <span class="muted small">· {{ l.property }}</span>{% endif %}</td>
       <td class="nowrap">{{ l.effective }}</td>
       <td class="num">{{ l.old }} → <b>{{ l.new }}</b></td>
-      <td>{% if l.recorded %}<span class="chip">hinterlegt</span>{% else %}<span class="chip none">nein</span>{% endif %}</td>
+      <td>{% if l.reminder %}<span class="muted small">nicht nötig</span>{% else if l.recorded %}<span class="chip">hinterlegt</span>{% else %}<span class="chip none">nein</span>{% endif %}</td>
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}/pdf">PDF</a></td>
     </tr>
   {% endfor %}

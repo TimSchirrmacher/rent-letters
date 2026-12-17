@@ -24,7 +24,7 @@
     <dt>Kaltmiete</dt><dd>{{ old }} → <b>{{ new }}</b> (+{{ increase }})</dd>
     <dt>Gesamtmiete</dt><dd>{{ total }} mit {{ prepayment }} Vorauszahlung</dd>
     {% endif %}
-    <dt>Eingangskontrolle</dt><dd>{% if recorded %}hinterlegt{% if !note.is_empty() %} <span class="muted">· {{ note }}</span>{% endif %}{% else %}nicht hinterlegt{% endif %}</dd>
+    <dt>Eingangskontrolle</dt><dd>{% if art == "staffel" %}Stufe steht schon als vereinbarte Sollmiete in der Eingangskontrolle{% else if recorded %}hinterlegt{% if !note.is_empty() %} <span class="muted">· {{ note }}</span>{% endif %}{% else %}nicht hinterlegt{% endif %}</dd>
     <dt>Dateien</dt><dd>
       {% if has_pdf %}<a href="/objekte/schreiben/{{ id }}/pdf?download=1">PDF herunterladen</a>{% else %}<span class="muted">PDF fehlt</span>{% endif %}
       · {% if has_tex %}<a href="/objekte/schreiben/{{ id }}/tex">LaTeX herunterladen</a>{% else %}<span class="muted">LaTeX fehlt</span>{% endif %}
@@ -34,7 +34,7 @@
   </dl>
 </div>
 
-{% if !recorded %}
+{% if !recorded && art != "staffel" %}
 <form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/hinterlegen">
   <button type="submit">In der Eingangskontrolle hinterlegen</button>
   <span class="hint">{% if art == "staffelvereinbarung" %}Trägt die Staffelmiete ab {{ effective }} als Vertragsart und die Stufen als Sollmieten ein, nach der Unterschrift des Mieters.{% else if art == "indexvereinbarung" %}Trägt die Indexmiete ab {{ effective }} als Vertragsart ein, nach der Unterschrift des Mieters.{% else %}Trägt {{ new }} kalt ab {{ effective }} als Sollmiete ein{% if art == "vergleich" %}, z. B. nach der Zustimmung des Mieters{% endif %}.{% endif %}</span>

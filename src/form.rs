@@ -233,7 +233,7 @@ impl Input {
             datum: today.iso(),
             zugang: today.add_days(3).iso(),
             // Eine Vereinbarung gilt erst mit der Unterschrift des Mieters
-            hinterlegen: if kind.is_agreement() {
+            hinterlegen: if kind.is_agreement() || kind == Kind::Graduated {
                 String::new()
             } else {
                 "ja".into()

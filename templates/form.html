@@ -213,10 +213,12 @@
     <legend>Zusätze</legend>
     <label>Eigener Absatz vor dem Gruß (optional) <textarea name="zusatz" rows="3">{{ input.zusatz }}</textarea></label>
     <label>Anlagen, eine je Zeile{% if art == "vergleich" %} (die Zustimmungserklärung ist immer dabei){% else if art == "staffelvereinbarung" || art == "indexvereinbarung" %} (die Vereinbarung ist immer dabei){% endif %} <textarea name="anlagen" rows="2">{{ input.anlagen }}</textarea></label>
+    {% if art != "staffel" %}
     <div class="option">
-      <label class="check"><input type="checkbox" name="hinterlegen" value="ja"{% if input.hinterlegen == "ja" %} checked{% endif %}> {% if art == "staffelvereinbarung" %}Staffelmiete und Stufen{% else if art == "indexvereinbarung" %}Indexmiete als Vertragsart{% else if art == "staffel" %}Stufe{% else %}Neue Kaltmiete{% endif %} in der Eingangskontrolle hinterlegen</label>
+      <label class="check"><input type="checkbox" name="hinterlegen" value="ja"{% if input.hinterlegen == "ja" %} checked{% endif %}> {% if art == "staffelvereinbarung" %}Staffelmiete und Stufen{% else if art == "indexvereinbarung" %}Indexmiete als Vertragsart{% else %}Neue Kaltmiete{% endif %} in der Eingangskontrolle hinterlegen</label>
       {% if art != "staffel" && art != "index" %}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "vergleich" %}Geschuldet ist die neue Miete erst mit der Zustimmung. Stimmt der Mieter nicht zu, die Sollmiete in der Eingangskontrolle wieder löschen.{% else %}Die Vereinbarung gilt erst mit der Unterschrift des Mieters. Hinterlegen lässt sie sich auch später auf der Seite des Schreibens.{% endif %}</span></span>{% endif %}
     </div>
+    {% endif %}
   </fieldset>
 
   <div class="actions">

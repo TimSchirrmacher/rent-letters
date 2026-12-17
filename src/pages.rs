@@ -119,6 +119,8 @@ struct LetterRow {
     old: String,
     new: String,
     recorded: bool,
+    /// Staffel-Erinnerung: die Stufe steht schon in der Eingangskontrolle
+    reminder: bool,
     automatic: bool,
     /// „bis 28.12.2026 zustellen“, leer ohne Frist
     send_by: String,
@@ -290,6 +292,7 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                 old: euro(letter.old_base),
                 new: euro(letter.new_base),
                 recorded: letter.recorded,
+                reminder: letter.kind == Kind::Graduated,
                 automatic: letter.automatic,
                 send_by: letter
                     .send_by
@@ -875,7 +878,9 @@ pub(crate) async fn produce(
 
     let mut db = state.db().await?;
     let inputs = serde_json::to_value(input)?;
-    let record = input.record();
+    // Die Stufe einer Staffelmiete steht schon in der Eingangskontrolle, die Erinnerung trägt
+    // nichts ein
+    let record = input.record() && kind != Kind::Graduated;
     let send_by = send_by(kind, input, draft.effective).map(Date::iso);
     let tx = db.transaction().await?;
     let params = (
@@ -1252,6 +1257,9 @@ async fn tex(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
 async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
     let mut db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
+    if letter.kind == Kind::Graduated {
+        return Ok(Redirect::to(&format!("{BASE}/{id}")).into_response());
+    }
     let draft = Draft {
         date: letter.date,
         effective: letter.effective,
