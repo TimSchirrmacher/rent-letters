@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.12.3 (2026-12-17)
+
+- Menü: Manuelle Buchungen im Dropdown Umsätze
+
 ### 0.12.2 (2026-12-17)
 
 - Menü: Zähler unter Objekte
