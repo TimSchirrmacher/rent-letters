@@ -40,6 +40,21 @@ pub struct Contract {
     pub comparables: Vec<Comparable>,
 }
 
+impl Contract {
+    /// Die VPI-Reihe mit dem Basisjahr aus dem Formular: die amtliche, sonst auf das Basisjahr
+    /// umgerechnet, wenn das geht. Ohne gültiges Jahr oder ohne Umrechnung die amtliche.
+    pub fn series(&self, basis: &str) -> Option<std::borrow::Cow<'_, Vpi>> {
+        let vpi = self.vpi.as_ref()?;
+        match basis.trim().parse::<i16>() {
+            Ok(year) if year != vpi.base_year => Some(
+                vpi.rebased(year)
+                    .map_or(std::borrow::Cow::Borrowed(vpi), std::borrow::Cow::Owned),
+            ),
+            _ => Some(std::borrow::Cow::Borrowed(vpi)),
+        }
+    }
+}
+
 /// Vergleichswohnung aus dem eigenen Bestand (§ 558a Abs. 2 Nr. 4 BGB)
 pub struct Comparable {
     pub unit_id: i32,

@@ -556,15 +556,16 @@ fn form_page(
         Some(id) => format!("{BASE}/{id}/bearbeiten"),
         None => format!("{BASE}/neu?vertrag={}&art={}", contract.id, kind.slug()),
     };
+    let series = contract.series(&input.index_basis);
     let index_rows = match kind {
         Kind::Index => index_rows(
-            contract.vpi.as_ref(),
+            series.as_deref(),
             Date::parse_month(&input.index_alt_monat)
                 .or_else(|| contract.history.index_reference().map(|(_, month)| month)),
             Date::parse_month(&input.index_neu_monat),
         ),
         Kind::IndexAgreement => index_rows(
-            contract.vpi.as_ref(),
+            series.as_deref(),
             None,
             Date::parse_month(&input.index_alt_monat),
         ),
@@ -650,9 +651,8 @@ fn form_page(
             .unwrap_or_default(),
         input,
         back: encode(&action),
-        official: contract
-            .vpi
-            .as_ref()
+        official: series
+            .as_deref()
             .map(crate::vpi::Vpi::describe)
             .unwrap_or_default(),
         index_rows,

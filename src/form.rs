@@ -1012,7 +1012,8 @@ fn tenths(hundredths: i64) -> String {
 /// Indexwerte aus den Monaten (amtlich, ohne index-sync die eingetragenen), neue Miete ab dem
 /// übernächsten Monat nach Zugang, neue Kaltmiete nach der Änderung des Index
 pub fn index_preview(input: &Input, contract: &Contract) -> IndexPreview {
-    let value = |text: &str, month: &str| match &contract.vpi {
+    let series = contract.series(&input.index_basis);
+    let value = |text: &str, month: &str| match series.as_deref() {
         Some(vpi) => Date::parse_month(month).and_then(|month| vpi.get(month)),
         None => crate::format::parse_amount(text, false).ok().flatten(),
     };
@@ -1055,8 +1056,9 @@ fn basis(check: &mut Check, vpi: Option<&Vpi>, text: &str) -> String {
         ("", None) => "2020".into(),
         (text, Some(official)) if text != official => {
             check.warn(format!(
-                "Die amtlichen Werte haben das Basisjahr {official}, eingetragen ist {text}. \
-                 Bisheriger und neuer Wert müssen aus derselben Reihe stammen."
+                "Auf das Basisjahr {text} lässt sich die Reihe nicht umrechnen: Dafür braucht es \
+                 alle zwölf Monatswerte des Jahres. Die Werte gelten für {official} = 100; \
+                 bisheriger und neuer Wert müssen aus derselben Reihe stammen."
             ));
             text.into()
         }
@@ -1075,7 +1077,8 @@ fn index(
     date: Date,
     context: &mut Value,
 ) -> (Option<i64>, String) {
-    let vpi = contract.vpi.as_ref();
+    let series = contract.series(&input.index_basis);
+    let vpi = series.as_deref();
     let old_month = check.month(
         &input.index_alt_monat,
         "Monat des bisherigen Indexwerts",
@@ -1668,7 +1671,8 @@ fn index_agreement(
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
-    let vpi = contract.vpi.as_ref();
+    let series = contract.series(&input.index_basis);
+    let vpi = series.as_deref();
     let month = check.month(&input.index_alt_monat, "Monat des Ausgangswerts", true);
     let value = official(
         check,
