@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.13.5 (2026-12-17)
+
+- Vereinbarungen: Vorteile als persönlicher Text, ohne „Kein Aufwand“
+
 ### 0.13.4 (2026-12-17)
 
 - Übersicht: Link „andere“ entfernt, nur passende Schreiben
