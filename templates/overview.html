@@ -89,7 +89,6 @@
       <td>
         <div class="letter-kinds">
           {% for (slug, kind_label, allowed) in c.letter_kinds() %}{% if allowed %}<a class="chip" href="/objekte/schreiben/neu?vertrag={{ c.id }}&amp;art={{ slug }}">{{ kind_label }}</a>{% else %}<span class="chip disabled" title="Passt nicht zur Vertragsart">{{ kind_label }}</span>{% endif %}{% endfor %}
-          <a class="small" href="/objekte/schreiben/neu?vertrag={{ c.id }}">andere</a>
           <a class="small" href="/objekte/schreiben/?vertrag={{ c.id }}">bisherige</a>
         </div>
       </td>
