@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.15.1 (2026-12-17)
+
+- Indexmiete: neue Kaltmiete auch bei gesunkenem Index (Senkung)
+
 ### 0.15.0 (2026-12-17)
 
 - Neue Art: Mieterhöhung nach Modernisierung (§§ 559 bis 559b BGB)
