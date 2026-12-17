@@ -329,7 +329,7 @@ pub fn per_square_metre(rent: i64, area: i64) -> i64 {
 }
 
 /// Ganzzahlige Division, kaufmännisch gerundet. `divisor` ist positiv.
-fn div_round(value: i64, divisor: i64) -> i64 {
+pub fn div_round(value: i64, divisor: i64) -> i64 {
     if value >= 0 {
         (2 * value + divisor) / (2 * divisor)
     } else {

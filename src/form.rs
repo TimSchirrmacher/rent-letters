@@ -145,6 +145,9 @@ pub struct Input {
     pub kappung: String,
     pub ausgangsmiete: String,
     pub begruendung: String,
+    /// Vergleichsmiete: Erhöhung der Wohnung in Prozent, leer = höchstens möglich
+    #[serde(default)]
+    pub prozent: String,
     pub mietspiegel: String,
     pub mietspiegel_qualifiziert: String,
     pub einordnung: String,
@@ -332,7 +335,24 @@ pub struct Outcome {
     pub facts: Vec<(String, String)>,
     /// Zusammensetzung der Miete: Bezeichnung, bisher, neu
     pub composition: Vec<(String, String, String)>,
+    /// Vergleichsmiete: berechnete Grenzen für das Formular
+    pub limits: Option<Limits>,
     pub draft: Option<Draft>,
+}
+
+/// Grenzen einer Erhöhung auf die Vergleichsmiete, als Text für das Formular
+#[derive(Debug, Default)]
+pub struct Limits {
+    /// Vergleichsmiete der Wohnung, z. B. „710,50 € (9,80 € je m² × 72,5 m²)“
+    pub comparable: String,
+    /// Kappungsgrenze mit Herleitung
+    pub cap: String,
+    /// Höchstens möglich, z. B. „710,50 € (+11,02 %)“
+    pub max: String,
+    /// Höchster Prozentsatz, abgerundet, z. B. „11,01“
+    pub max_percent: String,
+    /// Neue Kaltmiete der Wohnung und Erhöhung, z. B. „700,00 € (+9,38 %)“
+    pub new: String,
 }
 
 /// Alles für das Erzeugen eines Schreibens
@@ -353,6 +373,7 @@ struct Check {
     warnings: Vec<String>,
     facts: Vec<(String, String)>,
     composition: Vec<(String, String, String)>,
+    limits: Option<Limits>,
 }
 
 impl Check {
@@ -452,6 +473,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         warnings: Vec::new(),
         facts: Vec::new(),
         composition: Vec::new(),
+        limits: None,
     };
     if !sender.is_complete() {
         check.error(
@@ -733,6 +755,7 @@ fn finish(check: Check, draft: Option<Draft>) -> Outcome {
         warnings: check.warnings,
         facts: check.facts,
         composition: check.composition,
+        limits: check.limits,
         draft,
     }
 }
@@ -1071,7 +1094,13 @@ fn comparable(
         check.error("Wofür ist der unveränderte Teil der Miete (z. B. „Stellplatz“)?");
     }
     let apartment_old = old.base - surcharge;
-    let new = check.number(&input.neue_kaltmiete, "Neue Kaltmiete der Wohnung", true);
+    // Erhöhung in Hundertstel Prozent; ältere Schreiben haben stattdessen die neue Kaltmiete
+    let percent = check.number(&input.prozent, "Erhöhung in %", false);
+    let entered = if percent.is_none() && !input.neue_kaltmiete.trim().is_empty() {
+        check.number(&input.neue_kaltmiete, "Neue Kaltmiete der Wohnung", true)
+    } else {
+        None
+    };
     let comparable = check.number(
         &input.vergleichsmiete,
         "Ortsübliche Vergleichsmiete je m²",
@@ -1123,25 +1152,46 @@ fn comparable(
     let computed_base = history
         .at(three_years)
         .or(history.amounts.first())
-        .map(|amount| amount.base - surcharge);
+        .map(|amount| {
+            amount.base
+                - if amount.parts.is_empty() {
+                    surcharge
+                } else {
+                    amount.parts_total()
+                }
+        });
+    // Erhöhungen nach Modernisierung seitdem bleiben außer Betracht (§ 558 Abs. 3 BGB)
+    let mut modernization = 0;
+    let mut previous: Option<i64> = None;
+    for amount in &history.amounts {
+        if amount.from > three_years
+            && amount.from < effective
+            && amount.reason == "modernization"
+            && let Some(before) = previous
+        {
+            modernization += amount.base - before;
+        }
+        previous = Some(amount.base);
+    }
     let base = match check.number(&input.ausgangsmiete, "Ausgangsmiete vor drei Jahren", false) {
         Some(base) => Some(base),
         None => computed_base,
     };
-    let limit = base.map(|base| legal::cap_limit(base, cap));
+    let limit = base.map(|base| legal::cap_limit(base, cap) + modernization);
+    let mut cap_text = String::new();
     if let (Some(base), Some(limit)) = (base, limit) {
-        check.fact(
-            "Kappungsgrenze",
-            format!(
-                "{} (Miete der Wohnung am {}: {} + {cap} %)",
-                euro(limit),
-                three_years.max(history.start),
-                euro(base)
-            ),
+        cap_text = format!(
+            "{} (Miete der Wohnung am {}: {} + {cap} %{})",
+            euro(limit),
+            three_years.max(history.start),
+            euro(base),
+            if modernization > 0 {
+                format!(", dazu {} Modernisierung", euro(modernization))
+            } else {
+                String::new()
+            }
         );
-    }
-    if history.has_reason("modernization") && input.ausgangsmiete.trim().is_empty() {
-        check.warn("Es gab eine Erhöhung nach Modernisierung. Sie bleibt bei der Kappungsgrenze außer Betracht: die Ausgangsmiete bitte von Hand prüfen.");
+        check.fact("Kappungsgrenze", cap_text.clone());
     }
 
     let comparable_total = match (comparable, area) {
@@ -1154,6 +1204,55 @@ fn comparable(
             format!("{} ({} m²)", euro(total), crate::format::decimal(area)),
         );
     }
+    // Höchstens: Vergleichsmiete und Kappungsgrenze, die niedrigere
+    let max = [comparable_total, limit].into_iter().flatten().min();
+    let percent_of = |rent: i64| {
+        if apartment_old > 0 {
+            (rent - apartment_old) * 10_000 / apartment_old
+        } else {
+            0
+        }
+    };
+    let new = match (percent, entered) {
+        (Some(percent), _) => {
+            if percent <= 0 {
+                check.error("Die Erhöhung in % muss größer als 0 sein.");
+            }
+            Some(legal::div_round(apartment_old * (10_000 + percent), 10_000))
+        }
+        (None, Some(entered)) => Some(entered),
+        (None, None) => max,
+    };
+    let signed_percent = |rent: i64| {
+        let value = legal::percent_change(apartment_old.max(1), rent);
+        format!(
+            "{}{} %",
+            if value < 0 { "−" } else { "+" },
+            crate::format::decimal(value.abs())
+        )
+    };
+    check.limits = Some(Limits {
+        comparable: match (comparable_total, comparable, area) {
+            (Some(total), Some(comparable), Some(area)) => format!(
+                "{} ({} je m² × {} m²)",
+                euro(total),
+                euro(comparable),
+                crate::format::decimal(area)
+            ),
+            _ => String::new(),
+        },
+        cap: cap_text,
+        max: max
+            .map(|max| format!("{} ({})", euro(max), signed_percent(max)))
+            .unwrap_or_default(),
+        max_percent: max
+            .filter(|max| *max > apartment_old)
+            .map(|max| crate::format::decimal(percent_of(max)))
+            .unwrap_or_default(),
+        new: new
+            .map(|new| format!("{} ({})", euro(new), signed_percent(new)))
+            .unwrap_or_default(),
+    });
     if let Some(new) = new {
         if new <= apartment_old {
             check.error(format!(
@@ -1949,6 +2048,41 @@ mod tests {
         let outcome = check(&|input| input.index_alt_monat = "2024-01".into());
         assert!(outcome.errors[0].contains("keinen amtlichen Wert"));
         assert!(about_index(&outcome.warnings, "auf dem Index von 03/2023"));
+    }
+
+    #[test]
+    fn comparable_takes_maximum_or_percent() {
+        // Ohne Angabe die höchste: Vergleichsmiete 710,50 unter Kappungsgrenze 768
+        let outcome = run(Kind::Comparable, |input| input.neue_kaltmiete.clear());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert_eq!(outcome.draft.unwrap().new_base, 71_050 + 4_000);
+        // 5 % auf 640 → 672
+        let outcome = run(Kind::Comparable, |input| {
+            input.neue_kaltmiete.clear();
+            input.prozent = "5".into();
+        });
+        assert_eq!(outcome.draft.unwrap().new_base, 67_200 + 4_000);
+        // Modernisierung 2025 (+20 €) erhöht die Kappungsgrenze: 640 × 1,2 + 20 = 788
+        let mut contract = sample::contract();
+        let mut modernized = contract.history.amounts[2].clone();
+        modernized.from = Date::parse("2025-01-01").unwrap();
+        modernized.base = 70_000;
+        modernized.reason = "modernization".into();
+        contract.history.amounts.insert(3, modernized);
+        let mut input = sample::input(Kind::Comparable);
+        input.neue_kaltmiete.clear();
+        input.vergleichsmiete = "12".into();
+        input.spanne_bis = "12".into();
+        let outcome = evaluate(Kind::Comparable, &input, &contract, &sample::sender());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert_eq!(outcome.draft.unwrap().new_base, 78_800 + 4_000);
+        assert!(
+            outcome
+                .limits
+                .unwrap()
+                .cap
+                .contains("20,00\u{a0}€ Modernisierung")
+        );
     }
 
     #[test]

@@ -414,6 +414,8 @@ struct FormPage {
     step_old: String,
     /// Vergleichswohnungen aus dem eigenen Bestand: Einheit, Zeile, schon übernommen
     comparables: Vec<(i32, String, bool)>,
+    /// Vergleichsmiete: berechnete Grenzen
+    limits: form::Limits,
 }
 
 struct StepOption {
@@ -557,6 +559,13 @@ fn form_page(
     } else {
         Vec::new()
     };
+    let limits = if kind == Kind::Comparable {
+        form::evaluate(kind, &input, contract, &contract::Sender::default())
+            .limits
+            .unwrap_or_default()
+    } else {
+        form::Limits::default()
+    };
     let preview = if kind == Kind::Index {
         form::index_preview(&input, contract)
     } else {
@@ -611,6 +620,7 @@ fn form_page(
         step_new,
         step_old,
         comparables,
+        limits,
         action,
         letter_id,
         sender_ok,

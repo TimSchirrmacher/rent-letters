@@ -521,3 +521,5 @@ table.composition td.part { padding-left: 14px; color: var(--muted); }
 .own-homes ul { list-style: none; margin: 6px 0 0; padding: 0; }
 .own-homes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .own-homes button.small { min-height: auto; padding: 3px 10px; font-size: 12px; }
+.computed-values label.percent { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.computed-values label.percent input { width: 140px; }

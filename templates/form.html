@@ -60,7 +60,7 @@
       <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
       <label>Datum des Schreibens <input type="date" name="datum" value="{{ input.datum }}" required></label>
       {% if art == "index" || art == "vergleich" %}
-      <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input type="date" name="zugang" value="{{ input.zugang }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
+      <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input type="date" name="zugang" value="{{ input.zugang }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% else %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"{% endif %}></label>
       {% endif %}
       <label>Mietvertrag vom <input type="date" name="vertrag_vom" value="{{ input.vertrag_vom }}"></label>
       {% if art == "staffel" || art == "index" %}
@@ -102,21 +102,28 @@
       <label>Indexwert neu <input name="index_neu" value="{{ input.index_neu }}" inputmode="decimal" placeholder="z. B. 123,6" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
       {% endif %}
       {% else %}
-      <label>Wohnfläche in m² <input name="flaeche" value="{{ input.flaeche }}" inputmode="decimal" required></label>
-      <label>Neue Kaltmiete der Wohnung in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
-      <label>Ortsübliche Vergleichsmiete in €/m² <input name="vergleichsmiete" value="{{ input.vergleichsmiete }}" inputmode="decimal" required></label>
+      <label>Wohnfläche in m² <input name="flaeche" value="{{ input.flaeche }}" inputmode="decimal" required hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"></label>
+      <label>Ortsübliche Vergleichsmiete in €/m² <input name="vergleichsmiete" value="{{ input.vergleichsmiete }}" inputmode="decimal" required hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"></label>
       <label>Kappungsgrenze
-        <select name="kappung">
+        <select name="kappung" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML">
           <option value="20"{% if input.kappung != "15" %} selected{% endif %}>20 %</option>
           <option value="15"{% if input.kappung == "15" %} selected{% endif %}>15 % (Gebiet mit Verordnung)</option>
         </select>
       </label>
-      <label>Neue Miete ab (Monat, optional) <input type="month" name="ab" value="{{ input.ab }}" placeholder="frühestmöglich"></label>
-      <label>Miete der Wohnung vor drei Jahren (optional) <input name="ausgangsmiete" value="{{ input.ausgangsmiete }}" inputmode="decimal" placeholder="aus der Eingangskontrolle"></label>
-      <label><span>Davon unverändert in €<span class="help end" tabindex="0">?<span class="help-text" role="tooltip"><span>Steckt in der Kaltmiete z. B. ein Stellplatz, steht er unter „davon unverändert“: Vergleichsmiete und Kappungsgrenze gelten nur für die Wohnung. Vorgeschlagen sind die Komponenten der Einheit mit ihrem Anteil an der Sollmiete.</span><span>Die Miete vor drei Jahren kommt aus den Sollmieten der Eingangskontrolle; Erhöhungen nach Modernisierung bitte herausrechnen und eintragen.</span></span></span></span><input name="zuschlag" value="{{ input.zuschlag }}" inputmode="decimal" placeholder="0"></label>
+      <label>Neue Miete ab (Monat, optional) <input type="month" name="ab" value="{{ input.ab }}" placeholder="frühestmöglich" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"></label>
+      <label><span>Davon unverändert in €<span class="help end" tabindex="0">?<span class="help-text" role="tooltip"><span>Steckt in der Kaltmiete z. B. ein Stellplatz, steht er unter „davon unverändert“: Vergleichsmiete und Kappungsgrenze gelten nur für die Wohnung. Vorgeschlagen sind die Komponenten der Einheit mit ihrem Anteil an der Sollmiete.</span><span>Die Miete vor drei Jahren kommt aus den Sollmieten der Eingangskontrolle; Erhöhungen nach Modernisierung bitte herausrechnen und eintragen.</span></span></span></span><input name="zuschlag" value="{{ input.zuschlag }}" inputmode="decimal" placeholder="0" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"></label>
       <label>… für <input name="zuschlag_text" value="{{ input.zuschlag_text }}" placeholder="z. B. den Stellplatz" maxlength="100"></label>
       {% endif %}
     </div>
+    {% if art == "vergleich" %}
+    <div id="vergleich-computed" class="computed-values">
+      <label class="percent"><span>Erhöhung der Wohnung in %<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Leer: die höchste zulässige Erhöhung. Sie ist die niedrigere von ortsüblicher Vergleichsmiete und Kappungsgrenze.</span><span>Die Kappungsgrenze rechnet von der Miete der Wohnung drei Jahre vor dem Wirksamwerden aus der Eingangskontrolle, mit allen Erhöhungen seitdem; Erhöhungen nach Modernisierung bleiben außer Betracht (§ 558 Abs. 3 BGB).</span></span></span></span><input name="prozent" value="{{ input.prozent }}" inputmode="decimal" placeholder="{% if limits.max_percent.is_empty() %}z. B. 5{% else %}höchstens {{ limits.max_percent }}{% endif %}" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"></label>
+      <div><span>Vergleichsmiete der Wohnung</span><b>{% if limits.comparable.is_empty() %}–{% else %}{{ limits.comparable }}{% endif %}</b></div>
+      <div><span>Kappungsgrenze</span><b>{% if limits.cap.is_empty() %}–{% else %}{{ limits.cap }}{% endif %}</b></div>
+      <div><span>Höchstens möglich</span><b>{% if limits.max.is_empty() %}–{% else %}{{ limits.max }}{% endif %}</b></div>
+      <div><span>Neue Kaltmiete der Wohnung</span><b>{% if limits.new.is_empty() %}–{% else %}{{ limits.new }}{% endif %}</b></div>
+    </div>
+    {% endif %}
     {% if art == "staffel" && !steps.is_empty() %}
     <div id="staffel-computed" class="computed-values">
       <div><span>Neue Kaltmiete</span><b>{% if step_new.is_empty() %}–{% else %}{{ step_new }}{% endif %}</b>{% if !step_old.is_empty() %}<small>bisher {{ step_old }}</small>{% endif %}</div>
