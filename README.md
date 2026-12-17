@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.12.1 (2026-12-17)
+
+- Menü Objekte mit Untermenü Mietverträge
+
 ### 0.12.0 (2026-12-17)
 
 - Alle Vorlagen auch auf Englisch; die Sprache kommt aus dem Mietverhältnis und lässt sich im Formular ändern
