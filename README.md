@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.7.0 (2026-12-17)
+
+- Formular Indexmiete: Indexwerte aus den Monaten, neue Miete ab dem Zugang und neue Kaltmiete nach dem Index werden berechnet und sind nicht mehr einzutragen; Neuberechnung bei Änderung per htmx
+
 ### 0.6.0 (2026-12-17)
 
 - Formular: Mietvertrag vom und Klausel aus den Angaben des Mietverhältnisses in rent-check (gehen dem letzten Schreiben vor)
