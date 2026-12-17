@@ -831,7 +831,11 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     if new_base != old.base {
         check.fact("Kaltmiete neu", euro(new_base));
         check.fact(
-            "Erhöhung",
+            if new_base > old.base {
+                "Erhöhung"
+            } else {
+                "Senkung"
+            },
             format!(
                 "{} ({} %)",
                 euro(new_base - old.base),
@@ -1035,7 +1039,7 @@ pub fn index_preview(input: &Input, contract: &Contract) -> IndexPreview {
             crate::format::decimal(percent.abs())
         );
         if let Some(base) = old_base
-            && new > old
+            && new != old
         {
             preview.new_base = euro(legal::indexed(base, old, new));
         }
@@ -1126,13 +1130,21 @@ fn index(
     if new_month <= old_month {
         check.error("Der neue Indexwert muss aus einem späteren Monat stammen als der bisherige.");
     }
-    if new_index <= old_index {
+    if new_index == old_index {
         check.error(format!(
-            "Der Index ist nicht gestiegen ({} → {}). Eine Erhöhung ist nicht möglich.",
+            "Der Index ist unverändert ({}). Es gibt nichts anzupassen.",
+            crate::format::decimal(old_index)
+        ));
+        return (None, String::new());
+    }
+    let falling = new_index < old_index;
+    if falling {
+        check.warn(format!(
+            "Der Index ist gesunken ({} → {}): Die Kaltmiete sinkt. Das Schreiben teilt die \
+             niedrigere Miete mit, wie sie der Mieter nach § 557b Abs. 3 BGB verlangen kann.",
             crate::format::decimal(old_index),
             crate::format::decimal(new_index)
         ));
-        return (None, String::new());
     }
     if new_month < date.first_of_month().add_months(-3) {
         check.warn(format!(
@@ -1141,16 +1153,20 @@ fn index(
         ));
     }
     let percent = legal::percent_change(old_index, new_index);
+    let signed_percent = format!(
+        "{}{}",
+        if falling { "−" } else { "+" },
+        crate::format::decimal(percent.abs())
+    );
     let calculated = legal::indexed(old.base, old_index, new_index);
     check.fact(
         "Index",
         format!(
-            "{} ({}) → {} ({}), +{} %",
+            "{} ({}) → {} ({}), {signed_percent} %",
             crate::format::decimal(old_index),
             old_month.short_month(),
             crate::format::decimal(new_index),
             new_month.short_month(),
-            crate::format::decimal(percent)
         ),
     );
     check.fact("Kaltmiete nach Index", euro(calculated));
@@ -1162,17 +1178,17 @@ fn index(
         "alt_monat": old_month.iso(),
         "neu": new_index,
         "neu_monat": new_month.iso(),
-        "prozent": percent,
+        "prozent": percent.abs(),
+        "gesunken": falling,
         "berechnet": calculated,
         "weniger": new.is_some_and(|new| new < calculated),
     });
     let note = format!(
-        "Indexmiete: VPI {} {} → {} {} (+{} %), Schreiben vom {date}",
+        "Indexmiete: VPI {} {} → {} {} ({signed_percent} %), Schreiben vom {date}",
         old_month.short_month(),
         crate::format::decimal(old_index),
         new_month.short_month(),
         crate::format::decimal(new_index),
-        crate::format::decimal(percent)
     );
     (new, note)
 }
@@ -2357,8 +2373,14 @@ mod tests {
             ),
             ("02/2027", "715,91\u{a0}€", "+5,28 %")
         );
-        let outcome = run(Kind::Index, |input| input.index_neu = "117,0".into());
-        assert!(outcome.errors[0].contains("nicht gestiegen"));
+        // Gesunkener Index: die Miete sinkt genau mit dem Index
+        let outcome = run(Kind::Index, |input| input.index_neu = "115,0".into());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.expect("Entwurf");
+        assert!(draft.new_base < draft.old_base);
+        assert_eq!(draft.context["index"]["gesunken"], true);
+        let outcome = run(Kind::Index, |input| input.index_neu = "117,4".into());
+        assert!(outcome.errors[0].contains("unverändert"));
     }
 
     #[test]

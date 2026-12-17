@@ -4,14 +4,14 @@
    nach Zugang, die Miete muss davor mindestens ein Jahr unverändert gewesen sein. #>
 <% block betreff %>Anpassung der Indexmiete nach §~557b BGB<% endblock %>
 <% block inhalt %>
-<% if klausel %>in << klausel >> des Mietvertrags<% else %>im Mietvertrag<% endif %><% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %> ist vereinbart, dass sich die Miete nach dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI) richtet (Indexmiete, §~557b BGB). Der Index ist seit der letzten Festsetzung der Miete gestiegen. Hiermit << "passen wir" if absender.mehrere else "passe ich" >> die monatliche Nettokaltmiete wie folgt an:
+<% if klausel %>in << klausel >> des Mietvertrags<% else %>im Mietvertrag<% endif %><% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %> ist vereinbart, dass sich die Miete nach dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI) richtet (Indexmiete, §~557b BGB). Der Index ist seit der letzten Festsetzung der Miete <% if index.gesunken %>gesunken, die Miete sinkt deshalb<% else %>gestiegen<% endif %>. Hiermit << "passen wir" if absender.mehrere else "passe ich" >> die monatliche Nettokaltmiete wie folgt an:
 
 \begin{center}
 \begin{tabular}{@{}lr@{}}
 \toprule
 VPI (<< index.basis >>~=~100) im << index.alt_monat|monat >> & << index.alt|zahl >> \\
 VPI (<< index.basis >>~=~100) im << index.neu_monat|monat >> & << index.neu|zahl >> \\
-Veränderung & +\,<< index.prozent|prozent >> \\
+Veränderung & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.prozent|prozent >> \\
 \midrule
 Nettokaltmiete bisher & << miete.alt|euro >> \\
 Nettokaltmiete nach Index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >> & << index.berechnet|euro >> \\
@@ -19,7 +19,7 @@ Nettokaltmiete nach Index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> 
 Nettokaltmiete neu (weniger als möglich) & << miete.neu|euro >> \\
 <% endif %>
 \midrule
-Erhöhung im Monat & << miete.erhoehung|euro >> \\
+<% if index.gesunken %>Senkung im Monat & << (0 - miete.erhoehung)|euro >><% else %>Erhöhung im Monat & << miete.erhoehung|euro >><% endif %> \\
 \bottomrule
 \end{tabular}
 \end{center}

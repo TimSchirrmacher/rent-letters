@@ -206,6 +206,13 @@ fn next_letter(contract: &Contract, letters: &[Letter], settings: &Settings) -> 
             input.zugang = deadline.max(today).iso();
             input.hinterlegen = String::new();
             input.aktion = "erzeugen".into();
+            // Automatisch nur Erhöhungen: eine Senkung verlangt der Mieter, sie bleibt manuell
+            let value = |text: &str| crate::format::parse_amount(text, false).ok().flatten();
+            if let (Some(old), Some(new)) = (value(&input.index_alt), value(&input.index_neu))
+                && new <= old
+            {
+                return None;
+            }
             Some(Due {
                 kind: Kind::Index,
                 input,

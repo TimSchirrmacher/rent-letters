@@ -4,14 +4,14 @@
    following receipt; the rent must have been unchanged for at least one year. #>
 <% block betreff %>Adjustment of the index-linked rent under Section~557b BGB<% endblock %>
 <% block inhalt %>
-<% if klausel %><< klausel >> of the lease<% else %>The lease<% endif %><% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %> provides that the rent is linked to the consumer price index for Germany (VPI) published by the Federal Statistical Office (index-linked rent, Section~557b of the German Civil Code, BGB). The index has risen since the rent was last set. << "We" if absender.mehrere else "I" >> hereby adjust the monthly net rent as follows:
+<% if klausel %><< klausel >> of the lease<% else %>The lease<% endif %><% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %> provides that the rent is linked to the consumer price index for Germany (VPI) published by the Federal Statistical Office (index-linked rent, Section~557b of the German Civil Code, BGB). The index has <% if index.gesunken %>fallen since the rent was last set, so the rent decreases<% else %>risen since the rent was last set<% endif %>. << "We" if absender.mehrere else "I" >> hereby adjust the monthly net rent as follows:
 
 \begin{center}
 \begin{tabular}{@{}lr@{}}
 \toprule
 VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> & << index.alt|zahl >> \\
 VPI (<< index.basis >>~=~100) for << index.neu_monat|monat >> & << index.neu|zahl >> \\
-Change & +\,<< index.prozent|prozent >> \\
+Change & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.prozent|prozent >> \\
 \midrule
 Net rent so far & << miete.alt|euro >> \\
 Net rent according to the index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >> & << index.berechnet|euro >> \\
@@ -19,7 +19,7 @@ Net rent according to the index: << miete.alt|betrag >> $\times$ << index.neu|za
 New net rent (less than possible) & << miete.neu|euro >> \\
 <% endif %>
 \midrule
-Monthly increase & << miete.erhoehung|euro >> \\
+<% if index.gesunken %>Monthly reduction & << (0 - miete.erhoehung)|euro >><% else %>Monthly increase & << miete.erhoehung|euro >><% endif %> \\
 \bottomrule
 \end{tabular}
 \end{center}
