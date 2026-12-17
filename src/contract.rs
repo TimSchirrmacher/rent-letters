@@ -35,6 +35,9 @@ pub struct Contract {
     pub clause: String,
     /// Sprache der Schreiben aus rent-check: "de" oder "en"
     pub language: String,
+    /// Mieter aus dem Mietvertrag (lease-contracts) für die Anrede: Herr, Frau, Firma oder
+    /// leer, Vorname, Nachname. Leer ohne passenden Vertrag oder ohne Leserecht.
+    pub addressees: Vec<Addressee>,
     /// Andere vermietete Wohnungen aus dem eigenen Bestand als Vergleichswohnungen, die
     /// ähnlichste Fläche zuerst
     pub comparables: Vec<Comparable>,
@@ -231,6 +234,119 @@ impl Contract {
     }
 }
 
+/// Anrede (Herr, Frau, Firma oder leer), Vorname und Nachname eines Mieters
+pub type Addressee = (String, String, String);
+
+/// Mieter des neuesten Mietvertrags der Einheit aus lease-contracts, wenn alle seine Nachnamen
+/// im Namen des Mietverhältnisses vorkommen. Leer, solange die Leserolle fehlt.
+async fn addressees(
+    db: &impl GenericClient,
+    unit: i32,
+    tenant: &str,
+) -> Result<Vec<Addressee>, AppError> {
+    let readable: bool = db
+        .query_one(
+            "SELECT count(*) = 3 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'lease_contracts'
+               AND c.relname IN ('leases', 'lease_tenants', 'tenants')
+               AND has_schema_privilege(n.oid, 'USAGE')
+               AND has_table_privilege(c.oid, 'SELECT')",
+            &[],
+        )
+        .await?
+        .get(0);
+    if !readable {
+        return Ok(Vec::new());
+    }
+    let rows = db
+        .query(
+            "SELECT l.id, t.salutation, t.first_name, t.last_name
+             FROM lease_contracts.leases l
+             JOIN lease_contracts.lease_tenants lt ON lt.lease_id = l.id
+             JOIN lease_contracts.tenants t ON t.id = lt.tenant_id
+             WHERE l.unit_id = $1
+             ORDER BY l.created_at DESC, l.id DESC, lt.position",
+            &[&unit],
+        )
+        .await?;
+    let tenant = tenant.to_lowercase();
+    let mut leases: Vec<(i32, Vec<Addressee>)> = Vec::new();
+    for row in &rows {
+        let id: i32 = row.get(0);
+        let person = (row.get(1), row.get(2), row.get(3));
+        match leases.iter_mut().find(|(lease, _)| *lease == id) {
+            Some((_, people)) => people.push(person),
+            None => leases.push((id, vec![person])),
+        }
+    }
+    Ok(leases
+        .into_iter()
+        .map(|(_, people)| people)
+        .find(|people| {
+            people
+                .iter()
+                .all(|(_, _, last)| tenant.contains(&last.to_lowercase()))
+        })
+        .unwrap_or_default())
+}
+
+impl Contract {
+    /// Persönliche Anrede: aus dem Mietvertrag mit Herr/Frau, sonst mit dem Namen des
+    /// Mietverhältnisses, z. B. „Sehr geehrte Frau Muster, sehr geehrter Herr Muster,“ oder
+    /// „Guten Tag Anna und Ben Muster,“
+    pub fn greeting(&self, language: &str) -> String {
+        let english = language == "en";
+        let mut parts: Vec<String> = Vec::new();
+        for (salutation, first, last) in &self.addressees {
+            let part = match (salutation.as_str(), english) {
+                ("Frau", false) => format!("Sehr geehrte Frau {last}"),
+                ("Herr", false) => format!("Sehr geehrter Herr {last}"),
+                ("Firma", false) => "Sehr geehrte Damen und Herren".to_owned(),
+                (_, false) => format!("Guten Tag {}", format!("{first} {last}").trim()),
+                ("Frau", true) => format!("Dear Ms {last}"),
+                ("Herr", true) => format!("Dear Mr {last}"),
+                ("Firma", true) => "Dear Sir or Madam".to_owned(),
+                (_, true) => format!("Dear {}", format!("{first} {last}").trim()),
+            };
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        if parts.is_empty() {
+            let name = self.tenant.trim();
+            return match (name.is_empty(), english) {
+                (true, false) => "Sehr geehrte Damen und Herren,".into(),
+                (true, true) => "Dear Sir or Madam,".into(),
+                (false, false) => format!("Guten Tag {name},"),
+                (false, true) => format!("Dear {name},"),
+            };
+        }
+        // Nach der ersten Anrede klein weiter: „…, sehr geehrter Herr …,“
+        let rest: Vec<String> = parts
+            .iter()
+            .skip(1)
+            .map(|part| {
+                if english {
+                    part.clone()
+                } else {
+                    let mut chars = part.chars();
+                    chars
+                        .next()
+                        .map(|c| c.to_lowercase().chain(chars).collect())
+                        .unwrap_or_default()
+                }
+            })
+            .collect();
+        let mut text = parts[0].clone();
+        for part in rest {
+            text.push_str(", ");
+            text.push_str(&part);
+        }
+        text.push(',');
+        text
+    }
+}
+
 /// „A“, „A und B“, „A, B und C“, englisch „A, B and C“
 pub fn join_in(items: &[String], language: &str) -> String {
     let and = if language == "en" { "and" } else { "und" };
@@ -320,6 +436,10 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         clause: row.get(15),
         language: row.get(16),
         comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
+        addressees: match unit_id {
+            Some(unit) => addressees(db, unit, row.get(1)).await?,
+            None => Vec::new(),
+        },
     }))
 }
 

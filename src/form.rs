@@ -255,11 +255,7 @@ impl Input {
         let month = today.first_of_month();
         let mut input = Self {
             empfaenger: contract.recipient(),
-            anrede: if contract.language == "en" {
-                "Dear Sir or Madam,".into()
-            } else {
-                "Sehr geehrte Damen und Herren,".into()
-            },
+            anrede: contract.greeting(&contract.language),
             mietsache: contract.description_in(&contract.language),
             sprache: contract.language.clone(),
             datum: today.iso(),
@@ -283,7 +279,8 @@ impl Input {
         if let Some(last) = last {
             input.empfaenger.clone_from(&last.empfaenger);
             // Anrede und Mietsache sind sprachabhängig
-            if last.language() == input.language() {
+            // Eine selbst geschriebene Anrede bleibt, die allgemeine nicht
+            if last.language() == input.language() && !is_generic_greeting(&last.anrede) {
                 input.anrede.clone_from(&last.anrede);
                 input.mietsache.clone_from(&last.mietsache);
             }
@@ -413,6 +410,14 @@ impl Input {
         }
         input
     }
+}
+
+/// „Sehr geehrte Damen und Herren,“ und „Dear Sir or Madam,“
+fn is_generic_greeting(text: &str) -> bool {
+    matches!(
+        text.trim(),
+        "Sehr geehrte Damen und Herren," | "Dear Sir or Madam,"
+    )
 }
 
 /// Ergebnis der Prüfung
@@ -2275,6 +2280,7 @@ pub mod sample {
             lease_date: String::new(),
             clause: String::new(),
             language: "de".into(),
+            addressees: Vec::new(),
             comparables: Vec::new(),
             history: History {
                 start: d("2022-01-01"),
@@ -2507,6 +2513,31 @@ mod tests {
     }
 
     #[test]
+    fn personal_greeting() {
+        let mut contract = sample::contract();
+        assert_eq!(contract.greeting("de"), "Guten Tag Erika & Max Mustermann,");
+        contract.addressees = vec![
+            ("Frau".into(), "Erika".into(), "Mustermann".into()),
+            ("Herr".into(), "Max".into(), "Mustermann".into()),
+        ];
+        assert_eq!(
+            contract.greeting("de"),
+            "Sehr geehrte Frau Mustermann, sehr geehrter Herr Mustermann,"
+        );
+        assert_eq!(
+            contract.greeting("en"),
+            "Dear Ms Mustermann, Dear Mr Mustermann,"
+        );
+        // Die allgemeine Anrede eines früheren Schreibens wird nicht übernommen
+        let last = Input {
+            anrede: "Sehr geehrte Damen und Herren,".into(),
+            ..Input::default()
+        };
+        let input = Input::prefill(Kind::Index, &contract, Some(&last), None);
+        assert!(input.anrede.starts_with("Sehr geehrte Frau"));
+    }
+
+    #[test]
     fn language_follows_contract() {
         let mut contract = sample::contract();
         let last = Input {
@@ -2519,7 +2550,7 @@ mod tests {
         contract.language = "en".into();
         let input = Input::prefill(Kind::Index, &contract, Some(&last), None);
         assert_eq!(input.language(), "en");
-        assert_eq!(input.anrede, "Dear Sir or Madam,");
+        assert_eq!(input.anrede, "Dear Erika & Max Mustermann,");
         assert!(
             input.mietsache.starts_with("Apartment"),
             "{}",
