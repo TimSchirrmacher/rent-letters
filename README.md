@@ -117,6 +117,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.3.2 (2026-12-17)
+
+- Staffel- und Indexvereinbarung nennen im Anschreiben kurz die Vorteile für den Mieter: Planungssicherheit, keine Erhöhung auf die Vergleichsmiete, keine Modernisierungsumlage
+
 ### 0.3.1 (2026-12-17)
 
 - Haus-Symbol als Favicon im Browser-Tab
