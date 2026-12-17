@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.4.3 (2026-12-17)
+
+- Navigation: Auswertung, Regeln und Kategorien als Untermenü unter Umsätze
+
 ### 0.4.2 (2026-12-17)
 
 - Navigation: Manuelle Buchungen nicht mehr in der Leiste, sondern auf der Umsätze-Seite verlinkt
