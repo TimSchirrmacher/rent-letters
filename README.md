@@ -120,6 +120,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.10.0 (2026-12-17)
+
+- Vergleichsmiete: drei Vergleichswohnungen als Standardbegründung; vermietete Wohnungen aus dem eigenen Bestand (Lage, Fläche, Zimmer, Miete je m² ohne Komponenten) per Knopf übernehmen; Hinweis, wenn eine weniger als die verlangte Vergleichsmiete kostet
+
 ### 0.9.0 (2026-12-17)
 
 - Zusammensetzung der Miete (Wohnung, Komponenten, Vorauszahlung, Gesamt) bisher und neu im Prüfergebnis und in den Schreiben zu Index, Staffel und Vergleichsmiete (miete.teile)
