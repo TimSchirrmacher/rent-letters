@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.17.0 (2026-12-17)
+
+- Vergleichsmiete: ortsübliche Vergleichsmiete automatisch aus der Begründung
+
 ### 0.16.0 (2026-12-17)
 
 - Indexmiete: anderes Basisjahr rechnet die VPI-Reihe automatisch um
