@@ -460,6 +460,8 @@ struct FormPage {
     comparables: Vec<(i32, String, bool)>,
     /// Vergleichsmiete: berechnete Grenzen
     limits: form::Limits,
+    /// Vergleichsmiete aus der Begründung für den Platzhalter, z. B. „9,50“
+    derived_comparable: String,
 }
 
 struct StepOption {
@@ -616,6 +618,9 @@ fn form_page(
     } else {
         form::IndexPreview::default()
     };
+    let derived_comparable = form::derived_comparable(&input)
+        .map(|(value, _)| crate::format::amount(value))
+        .unwrap_or_default();
     render(&FormPage {
         nav: "objekte",
         errors: outcome.errors,
@@ -660,6 +665,7 @@ fn form_page(
         steps,
         step_new,
         step_old,
+        derived_comparable,
         comparables,
         limits,
         action,

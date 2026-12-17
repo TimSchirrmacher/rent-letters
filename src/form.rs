@@ -1196,6 +1196,60 @@ fn index(
     (new, note)
 }
 
+/// Ortsübliche Vergleichsmiete je m² aus der Begründung, wenn sie sich daraus ergibt: beim
+/// Mietspiegel die Mitte der Spanne, bei Vergleichswohnungen die niedrigste der genannten Mieten
+/// je m². Mit Herkunft für die Anzeige.
+pub fn derived_comparable(input: &Input) -> Option<(i64, &'static str)> {
+    match input.begruendung.as_str() {
+        "mietspiegel" => {
+            let from = parse_amount(&input.spanne_von, false).ok().flatten()?;
+            let to = parse_amount(&input.spanne_bis, false).ok().flatten()?;
+            (from > 0 && to >= from)
+                .then(|| ((from + to + 1) / 2, "Mitte der Spanne des Mietspiegels"))
+        }
+        "wohnungen" => lines(&input.wohnungen)
+            .iter()
+            .filter_map(|line| rent_per_square_metre(line))
+            .min()
+            .map(|value| (value, "niedrigste Miete der Vergleichswohnungen")),
+        _ => None,
+    }
+}
+
+/// Miete je m² aus einer Zeile wie „…: Nettokaltmiete 9,80 € je m²“ oder „…: net rent €9.80
+/// per m²“: die letzte Zahl vor „je m²“ bzw. „per m²“
+fn rent_per_square_metre(line: &str) -> Option<i64> {
+    let lower = line.to_lowercase();
+    let end = lower.find("je m²").or_else(|| lower.find("per m²"))?;
+    let before = &line[..end];
+    let number: String = before
+        .chars()
+        .rev()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if number.is_empty() {
+        return None;
+    }
+    // Dezimaltrenner ist das letzte Komma oder der letzte Punkt mit ein bis zwei Stellen danach
+    let (whole, cents) = match number.rfind([',', '.']) {
+        Some(position) if (1..=2).contains(&(number.len() - position - 1)) => {
+            (&number[..position], &number[position + 1..])
+        }
+        _ => (number.as_str(), ""),
+    };
+    let whole: i64 = whole.replace(['.', ','], "").parse().ok()?;
+    let cents: i64 = match cents.len() {
+        0 => 0,
+        1 => cents.parse::<i64>().ok()? * 10,
+        _ => cents.parse().ok()?,
+    };
+    Some(whole * 100 + cents)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn comparable(
     check: &mut Check,
@@ -1231,11 +1285,22 @@ fn comparable(
     } else {
         None
     };
-    let comparable = check.number(
-        &input.vergleichsmiete,
-        "Ortsübliche Vergleichsmiete je m²",
-        true,
-    );
+    // Leer: aus der Begründung, beim Mietspiegel die Mitte der Spanne, bei Vergleichswohnungen
+    // die niedrigste ihrer Mieten
+    let comparable = match (input.vergleichsmiete.trim(), derived_comparable(input)) {
+        ("", Some((value, source))) => {
+            check.fact(
+                "Vergleichsmiete",
+                format!("{} je m² ({source})", euro(value)),
+            );
+            Some(value)
+        }
+        _ => check.number(
+            &input.vergleichsmiete,
+            "Ortsübliche Vergleichsmiete je m²",
+            true,
+        ),
+    };
     let cap: i64 = match input.kappung.trim() {
         "15" => 15,
         "20" => 20,
@@ -2301,6 +2366,37 @@ mod tests {
         let mut input = sample::input(kind);
         change(&mut input);
         evaluate(kind, &input, &sample::contract(), &sample::sender())
+    }
+
+    #[test]
+    fn comparable_rent_from_reasoning() {
+        let mut input = Input {
+            begruendung: "mietspiegel".into(),
+            spanne_von: "8,40".into(),
+            spanne_bis: "10,60".into(),
+            ..Input::default()
+        };
+        assert_eq!(derived_comparable(&input).map(|(v, _)| v), Some(950));
+        input.begruendung = "wohnungen".into();
+        input.wohnungen = "Weg 1, Wohnung 2, 70 m²: Nettokaltmiete 9,80 € je m²\n\
+                           Gasse 3: net rent €10.20 per m²\n\
+                           Platz 5, 65 m²: Nettokaltmiete 9 € je m²"
+            .into();
+        assert_eq!(derived_comparable(&input).map(|(v, _)| v), Some(900));
+        input.begruendung = "gutachten".into();
+        assert_eq!(derived_comparable(&input), None);
+        // Ausgefüllt wird nur, wenn das Feld leer ist
+        let outcome = run(Kind::Comparable, |input| {
+            input.vergleichsmiete.clear();
+            input.neue_kaltmiete.clear();
+        });
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert!(
+            outcome
+                .facts
+                .iter()
+                .any(|(label, _)| label == "Vergleichsmiete")
+        );
     }
 
     #[test]
