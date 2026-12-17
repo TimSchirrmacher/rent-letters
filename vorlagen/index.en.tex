@@ -1,0 +1,50 @@
+<% extends "rahmen.en.tex" %>
+<# Index rent adjustment (§ 557b BGB), in English. Required: text form, the change in the index
+   and the new rent or the increase in euros. Payable from the beginning of the month after next
+   following receipt; the rent must have been unchanged for at least one year. #>
+<% block betreff %>Adjustment of the index-linked rent under Section~557b BGB<% endblock %>
+<% block inhalt %>
+<% if klausel %><< klausel >> of the lease<% else %>The lease<% endif %><% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %> provides that the rent is linked to the consumer price index for Germany (VPI) published by the Federal Statistical Office (index-linked rent, Section~557b of the German Civil Code, BGB). The index has risen since the rent was last set. << "We" if absender.mehrere else "I" >> hereby adjust the monthly net rent as follows:
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> & << index.alt|zahl >> \\
+VPI (<< index.basis >>~=~100) for << index.neu_monat|monat >> & << index.neu|zahl >> \\
+Change & +\,<< index.prozent|prozent >> \\
+\midrule
+Net rent so far & << miete.alt|euro >> \\
+Net rent according to the index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >> & << index.berechnet|euro >> \\
+<% if index.weniger %>
+New net rent (less than possible) & << miete.neu|euro >> \\
+<% endif %>
+\midrule
+Monthly increase & << miete.erhoehung|euro >> \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The adjusted rent is payable from \textbf{<< ab|datum >>}, which is at the earliest the beginning of the month after next following receipt of this declaration (Section~557b(3) BGB). Your monthly rent will then be:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & previously & from << ab|datum >> \\
+\midrule
+Net rent & << miete.alt|euro >> & << miete.neu|euro >> \\
+<% for teil in miete.teile %>
+\quad of which << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
+<% endfor %>
+<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
+Advance payment for service charges & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
+<% endif %>
+\midrule
+Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The rent has been unchanged since << letzte_aenderung|datum >>, so the one-year period under Section~557b(2) BGB has been observed. The index figures are published by the Federal Statistical Office at www.destatis.de.
+
+Please transfer the new amount from << ab|monat >><% if absender.iban %> to the account with IBAN << absender.iban >> as before<% endif %> and adjust any standing order in good time.
+<% endblock %>

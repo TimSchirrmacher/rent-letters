@@ -1,0 +1,74 @@
+<#
+  Englischer Briefbogen. Die englischen Vorlagen (*.en.tex) beginnen mit
+  extends "rahmen.en.tex" und füllen die Blöcke betreff, inhalt, anlagen und nachtrag.
+  Die Filter schreiben Beträge und Daten englisch, weil sprache = "en" ist.
+
+  Syntax: << wert >> setzt einen Wert ein, <% if … %> … <% endif %> steuert, dies ist ein
+  Kommentar. Werte aus den Daten werden für LaTeX maskiert. Filter: euro, betrag, zahl,
+  prozent, flaeche, datum, datum_lang, monat, zeilen, absaetze. Alle Variablen: README.
+  Anweisungen am besten auf eine eigene Zeile: Steht <% … %> am Ende einer Zeile mit Text,
+  entfällt der Zeilenumbruch danach, und eine Leerzeile trennt dann keinen Absatz mehr.
+#>
+\documentclass[
+  version=last,
+  paper=a4,
+  fontsize=11pt,
+  parskip=half,
+  enlargefirstpage=on,
+  foldmarks=true,
+  fromalign=right,
+  fromrule=aftername,
+  fromphone=<< "true" if absender.telefon else "false" >>,
+  fromemail=<< "true" if absender.email else "false" >>,
+  firstfoot=true,
+  pagenumber=botright,
+]{scrlttr2}
+\usepackage[british]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{eurosym}
+\usepackage{booktabs}
+
+\setkomavar{fromname}{<< absender.name >>}
+\setkomavar{fromaddress}{<< absender.strasse >>\\<< absender.plz >> << absender.ort >>}
+\setkomavar{fromphone}{<< absender.telefon >>}
+\setkomavar{fromemail}{<< absender.email >>}
+\setkomavar{backaddress}{<< absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >>}
+\setkomavar{place}{<< absender.ort >>}
+\setkomavar{date}{<< datum|datum_lang >>}
+\setkomavar{subject}{<% block betreff %><% endblock %>\\[0.3ex]\mdseries << mietsache >>}
+\setkomavar{signature}{<< absender.unterschrift|zeilen >>}
+\renewcommand*{\raggedsignature}{\raggedright}
+\setkomavar{firstfoot}{%
+  \parbox[t]{\textwidth}{\footnotesize\centering
+    << absender.name >> · << absender.strasse >> · << absender.plz >> << absender.ort >>
+<% if absender.iban %>
+    \\Bank details: IBAN << absender.iban >>
+<% if absender.bank %>
+    · << absender.bank >>
+<% endif %>
+<% endif %>
+  }%
+}
+
+\begin{document}
+\begin{letter}{<< empfaenger|zeilen >>}
+\opening{<< anrede >>}
+
+<% block inhalt %><% endblock %>
+<% if zusatz %>
+
+<< zusatz|absaetze >>
+<% endif %>
+
+\closing{Yours sincerely}
+<% block anlagen %>
+<% if anlagen %>
+\setkomavar*{enclseparator}{Enclosure<% if anlagen|length > 1 %>s<% endif %>}
+\encl{<% for anlage in anlagen %><< anlage >><% if not loop.last %>\\<% endif %><% endfor %>}
+<% endif %>
+<% endblock %>
+\end{letter}
+<% block nachtrag %><% endblock %>
+\end{document}

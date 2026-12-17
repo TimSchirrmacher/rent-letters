@@ -42,7 +42,7 @@ Der Service läuft als User 65532 und braucht Schreibrechte; im Stack setzt sie 
 
 ## Vorlagen
 
-Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, die den Rahmen erweitern. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
+Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, die den Rahmen erweitern. Jede gibt es auch auf Englisch (`rahmen.en.tex`, `index.en.tex`, …, erweitern `rahmen.en.tex`). Welche Sprache ein Schreiben hat, kommt aus dem Mietverhältnis in [rent-check](https://github.com/TimSchirrmacher/rent-check) (`contracts.language`, `de` oder `en`) und lässt sich im Formular ändern; dazu passen Anrede, Mietsache und die Zeilen der Vergleichswohnungen. Anrede und Mietsache des letzten Schreibens werden nur bei gleicher Sprache übernommen. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
 
 Syntax ([minijinja](https://docs.rs/minijinja) mit eigenen Klammern, damit sie sich nicht mit LaTeX beißen):
 
@@ -65,6 +65,8 @@ Filter:
 | `prozent` | Hundertstel Prozent → `5,28 %` |
 | `flaeche` | Hundertstel m² → `72,5 m²` |
 | `datum`, `datum_lang`, `monat` | `2027-03-01` → `01.03.2027`, `1. März 2027`, `März 2027` |
+
+In englischen Schreiben (`sprache` = `en`) schreiben dieselben Filter englisch: `\euro{}1,234.56`, `1,234.56`, `121.4`, `5.28 %`, `72.5 m²`, `1 March 2027` (auch bei `datum`), `March 2027`.
 | `zeilen` | Text mit Zeilenumbrüchen → Zeilen mit `\\` |
 | `absaetze` | Leerzeilen trennen Absätze |
 

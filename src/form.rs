@@ -84,6 +84,15 @@ impl Kind {
         }
     }
 
+    /// Vorlage in der Sprache: "index.tex" oder englisch "index.en.tex"
+    pub fn template_in(self, language: &str) -> String {
+        if language == "en" {
+            self.template().replace(".tex", ".en.tex")
+        } else {
+            self.template().to_owned()
+        }
+    }
+
     pub fn template(self) -> &'static str {
         match self {
             Self::Graduated => "staffel.tex",
@@ -148,6 +157,9 @@ pub struct Input {
     /// Vergleichsmiete: Erhöhung der Wohnung in Prozent, leer = höchstens möglich
     #[serde(default)]
     pub prozent: String,
+    /// Sprache des Schreibens: "de" oder "en", leer = de
+    #[serde(default)]
+    pub sprache: String,
     pub mietspiegel: String,
     pub mietspiegel_qualifiziert: String,
     pub einordnung: String,
@@ -167,6 +179,15 @@ impl Input {
         self.hinterlegen == "ja"
     }
 
+    /// "de" oder "en"
+    pub fn language(&self) -> &'static str {
+        if self.sprache.trim() == "en" {
+            "en"
+        } else {
+            "de"
+        }
+    }
+
     /// Vorschlag für ein neues Schreiben: aus dem letzten Schreiben zum selben Mietverhältnis,
     /// sonst aus Mietverhältnis und Stammdaten. `last_same_kind` ist das letzte Schreiben der
     /// Art, bei einer Indexmiete auch eine Indexvereinbarung.
@@ -180,8 +201,13 @@ impl Input {
         let month = today.first_of_month();
         let mut input = Self {
             empfaenger: contract.recipient(),
-            anrede: "Sehr geehrte Damen und Herren,".into(),
-            mietsache: contract.description(),
+            anrede: if contract.language == "en" {
+                "Dear Sir or Madam,".into()
+            } else {
+                "Sehr geehrte Damen und Herren,".into()
+            },
+            mietsache: contract.description_in(&contract.language),
+            sprache: contract.language.clone(),
             datum: today.iso(),
             zugang: today.add_days(3).iso(),
             // Eine Vereinbarung gilt erst mit der Unterschrift des Mieters
@@ -202,8 +228,11 @@ impl Input {
         };
         if let Some(last) = last {
             input.empfaenger.clone_from(&last.empfaenger);
-            input.anrede.clone_from(&last.anrede);
-            input.mietsache.clone_from(&last.mietsache);
+            // Anrede und Mietsache sind sprachabhängig
+            if last.language() == input.language() {
+                input.anrede.clone_from(&last.anrede);
+                input.mietsache.clone_from(&last.mietsache);
+            }
             input.vertrag_vom.clone_from(&last.vertrag_vom);
         }
         if let Some((last_kind, last)) = last_same_kind {
@@ -280,7 +309,7 @@ impl Input {
                     let names: Vec<String> =
                         current.parts.iter().map(|part| part.name.clone()).collect();
                     input.zuschlag = crate::format::amount_input(current.parts_total());
-                    input.zuschlag_text = crate::contract::join_and(&names);
+                    input.zuschlag_text = crate::contract::join_in(&names, &contract.language);
                 }
             }
             Kind::GraduatedAgreement => {
@@ -584,7 +613,9 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         effective.to_string(),
     );
 
+    let language = input.language();
     let mut context = json!({
+        "sprache": language,
         "art": kind.slug(),
         "datum": date.iso(),
         "zugang": iso(receipt),
@@ -685,7 +716,14 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         }
     }
 
-    let parts = composition(history, &old, effective, new_base, kind == Kind::Index);
+    let parts = composition(
+        history,
+        &old,
+        effective,
+        new_base,
+        kind == Kind::Index,
+        language,
+    );
     context["miete"] = json!({
         "alt": old.base,
         "neu": new_base,
@@ -1712,6 +1750,7 @@ fn composition(
     effective: Date,
     new_base: i64,
     scale: bool,
+    language: &str,
 ) -> Vec<(String, i64, i64)> {
     let new_parts = carried_parts(history, effective, new_base, scale);
     if old.parts.is_empty() && new_parts.is_empty() {
@@ -1750,7 +1789,12 @@ fn composition(
         .collect();
     let old_rest = old.base - rows.iter().map(|row| row.1).sum::<i64>();
     let new_rest = new_base - rows.iter().map(|row| row.2).sum::<i64>();
-    std::iter::once(("Wohnung".to_owned(), old_rest, new_rest))
+    let apartment = if language == "en" {
+        "Apartment"
+    } else {
+        "Wohnung"
+    };
+    std::iter::once((apartment.to_owned(), old_rest, new_rest))
         .chain(rows)
         .collect()
 }
@@ -1827,6 +1871,7 @@ pub mod sample {
             components: vec!["Stellplatz 3".into()],
             lease_date: String::new(),
             clause: String::new(),
+            language: "de".into(),
             comparables: Vec::new(),
             history: History {
                 start: d("2022-01-01"),
@@ -1993,6 +2038,28 @@ mod tests {
         let input = Input::prefill(Kind::Comparable, &contract, Some(&last), None);
         assert_eq!(input.vertrag_vom, "2021-11-15");
         assert_eq!(input.klausel, "");
+    }
+
+    #[test]
+    fn language_follows_contract() {
+        let mut contract = sample::contract();
+        let last = Input {
+            anrede: "Sehr geehrte Frau Muster,".into(),
+            mietsache: "Wohnung 3".into(),
+            ..Input::default()
+        };
+        let input = Input::prefill(Kind::Index, &contract, Some(&last), None);
+        assert_eq!(input.anrede, "Sehr geehrte Frau Muster,");
+        contract.language = "en".into();
+        let input = Input::prefill(Kind::Index, &contract, Some(&last), None);
+        assert_eq!(input.language(), "en");
+        assert_eq!(input.anrede, "Dear Sir or Madam,");
+        assert!(
+            input.mietsache.starts_with("Apartment"),
+            "{}",
+            input.mietsache
+        );
+        assert_eq!(Kind::Index.template_in("en"), "index.en.tex");
     }
 
     #[test]
@@ -2243,13 +2310,19 @@ mod tests {
     #[test]
     fn builtin_templates_render() {
         let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
-        for kind in Kind::ALL {
-            let draft = run(kind, |_| {}).draft.unwrap();
-            let tex = templates
-                .render(kind.template(), &draft.context, None)
-                .unwrap_or_else(|error| panic!("{}: {error}", kind.template()));
-            assert!(tex.contains(r"\begin{letter}"));
-            assert!(tex.contains(r"Erika \& Max Mustermann"));
+        for (language, closing) in [("de", "Mit freundlichen"), ("en", "Yours sincerely")] {
+            for kind in Kind::ALL {
+                let draft = run(kind, |input| input.sprache = language.into())
+                    .draft
+                    .unwrap();
+                let template = kind.template_in(language);
+                let tex = templates
+                    .render(&template, &draft.context, None)
+                    .unwrap_or_else(|error| panic!("{template}: {error}"));
+                assert!(tex.contains(r"\begin{letter}"));
+                assert!(tex.contains(r"Erika \& Max Mustermann"));
+                assert!(tex.contains(closing), "{template}");
+            }
         }
     }
 }

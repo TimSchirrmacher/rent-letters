@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use minijinja::{AutoEscape, Environment, Error, ErrorKind, UndefinedBehavior, Value, syntax};
+use minijinja::{
+    AutoEscape, Environment, Error, ErrorKind, State, UndefinedBehavior, Value, syntax,
+};
 
 use crate::{date::Date, format};
 
@@ -15,7 +17,7 @@ pub struct Template {
     source: &'static str,
 }
 
-pub const TEMPLATES: [Template; 6] = [
+pub const TEMPLATES: [Template; 12] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -45,6 +47,36 @@ pub const TEMPLATES: [Template; 6] = [
         name: "indexvereinbarung.tex",
         description: "Vereinbarung einer Indexmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557b BGB)",
         source: include_str!("../vorlagen/indexvereinbarung.tex"),
+    },
+    Template {
+        name: "rahmen.en.tex",
+        description: "Englisch: Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
+        source: include_str!("../vorlagen/rahmen.en.tex"),
+    },
+    Template {
+        name: "staffel.en.tex",
+        description: "Englisch: Erinnerung an die nächste Stufe einer Staffelmiete (§ 557a BGB)",
+        source: include_str!("../vorlagen/staffel.en.tex"),
+    },
+    Template {
+        name: "index.en.tex",
+        description: "Englisch: Erklärung der Anpassung einer Indexmiete (§ 557b BGB)",
+        source: include_str!("../vorlagen/index.en.tex"),
+    },
+    Template {
+        name: "vergleich.en.tex",
+        description: "Englisch: Mieterhöhungsverlangen bis zur ortsüblichen Vergleichsmiete (§§ 558 ff. BGB) mit Zustimmungserklärung",
+        source: include_str!("../vorlagen/vergleich.en.tex"),
+    },
+    Template {
+        name: "staffelvereinbarung.en.tex",
+        description: "Englisch: Vereinbarung einer Staffelmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557a BGB)",
+        source: include_str!("../vorlagen/staffelvereinbarung.en.tex"),
+    },
+    Template {
+        name: "indexvereinbarung.en.tex",
+        description: "Englisch: Vereinbarung einer Indexmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557b BGB)",
+        source: include_str!("../vorlagen/indexvereinbarung.en.tex"),
     },
 ];
 
@@ -212,38 +244,102 @@ fn date_arg(value: &str) -> Result<Date, Error> {
         })
 }
 
+/// Englisches Schreiben: die Vorlage setzt `sprache` auf "en"
+fn english(state: &State) -> bool {
+    state
+        .lookup("sprache")
+        .is_some_and(|value| value.as_str() == Some("en"))
+}
+
+/// Deutsche Zahl in englische Schreibweise: 1.234,56 → 1,234.56
+fn swap_separators(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '.' => ',',
+            ',' => '.',
+            c => c,
+        })
+        .collect()
+}
+
+fn number(state: &State, text: String) -> String {
+    if english(state) {
+        swap_separators(&text)
+    } else {
+        text
+    }
+}
+
+/// Die Filter richten sich nach `sprache`: Deutsch „1.234,56 €“, „16.12.2026“, Englisch
+/// „€1,234.56“, „16 December 2026“.
 fn add_filters(env: &mut Environment<'static>) {
     // Cent als Betrag mit Euro-Zeichen: 123456 → 1.234,56 €
-    env.add_filter("euro", |cents: i64| {
-        safe(format!(r"{}~\euro{{}}", format::amount(cents)))
+    env.add_filter("euro", |state: &State, cents: i64| {
+        let amount = number(state, format::amount(cents));
+        safe(if english(state) {
+            format!(r"\euro{{}}{amount}")
+        } else {
+            format!(r"{amount}~\euro{{}}")
+        })
     });
     // Cent als Betrag ohne Zeichen: 123456 → 1.234,56
-    env.add_filter("betrag", |cents: i64| format::amount(cents));
-    // Hundertstel ohne überflüssige Nullen: 12140 → 121,4
-    env.add_filter("zahl", |hundredths: i64| format::decimal(hundredths));
-    // Hundertstel Prozent: 297 → 2,97 %
-    env.add_filter("prozent", |hundredths: i64| {
-        safe(format!(r"{}~\%", format::decimal(hundredths)))
+    env.add_filter("betrag", |state: &State, cents: i64| {
+        number(state, format::amount(cents))
     });
-    // Hundertstel m²: 7250 → 72,5 m²
-    env.add_filter("flaeche", |hundredths: i64| {
+    // Hundertstel ohne überflüssige Nullen: 12140 → 121,4
+    env.add_filter("zahl", |state: &State, hundredths: i64| {
+        number(state, format::decimal(hundredths))
+    });
+    // Hundertstel Prozent: 297 → 2,97 %
+    env.add_filter("prozent", |state: &State, hundredths: i64| {
         safe(format!(
-            r"{}~m\textsuperscript{{2}}",
-            format::decimal(hundredths)
+            r"{}~\%",
+            number(state, format::decimal(hundredths))
         ))
     });
-    // 2026-12-16 → 16.12.2026
-    env.add_filter("datum", |value: &str| -> Result<String, Error> {
-        Ok(date_arg(value)?.to_string())
+    // Hundertstel m²: 7250 → 72,5 m²
+    env.add_filter("flaeche", |state: &State, hundredths: i64| {
+        safe(format!(
+            r"{}~m\textsuperscript{{2}}",
+            number(state, format::decimal(hundredths))
+        ))
     });
+    // 2026-12-16 → 16.12.2026, englisch 16 December 2026
+    env.add_filter(
+        "datum",
+        |state: &State, value: &str| -> Result<String, Error> {
+            let date = date_arg(value)?;
+            Ok(if english(state) {
+                date.long_en()
+            } else {
+                date.to_string()
+            })
+        },
+    );
     // 2026-12-16 → 16. Dezember 2026
-    env.add_filter("datum_lang", |value: &str| -> Result<String, Error> {
-        Ok(date_arg(value)?.long())
-    });
+    env.add_filter(
+        "datum_lang",
+        |state: &State, value: &str| -> Result<String, Error> {
+            let date = date_arg(value)?;
+            Ok(if english(state) {
+                date.long_en()
+            } else {
+                date.long()
+            })
+        },
+    );
     // 2027-03-01 oder 2027-03 → März 2027
-    env.add_filter("monat", |value: &str| -> Result<String, Error> {
-        Ok(date_arg(value)?.month_name())
-    });
+    env.add_filter(
+        "monat",
+        |state: &State, value: &str| -> Result<String, Error> {
+            let date = date_arg(value)?;
+            Ok(if english(state) {
+                date.month_name_en()
+            } else {
+                date.month_name()
+            })
+        },
+    );
     // Mehrzeiliger Text mit Zeilenumbrüchen, z. B. die Anschrift
     env.add_filter("zeilen", |value: &str| {
         let lines: Vec<String> = value

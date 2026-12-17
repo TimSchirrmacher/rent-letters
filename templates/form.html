@@ -58,6 +58,12 @@
       <label class="wide">Empfänger mit Anschrift, eine Zeile je Zeile im Fenster <textarea name="empfaenger" rows="4" required>{{ input.empfaenger }}</textarea></label>
       <label class="wide">Anrede <input name="anrede" value="{{ input.anrede }}" maxlength="200" required></label>
       <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
+      <label><span>Sprache<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vorgeschlagen ist die Sprache des Mietverhältnisses in der Eingangskontrolle. Englische Schreiben nutzen die Vorlagen *.en.tex; Anrede und Mietsache bitte passend eintragen.</span></span></span>
+        <select name="sprache">
+          <option value="de"{% if input.sprache != "en" %} selected{% endif %}>Deutsch</option>
+          <option value="en"{% if input.sprache == "en" %} selected{% endif %}>Englisch</option>
+        </select>
+      </label>
       <label>Datum des Schreibens <input type="date" name="datum" value="{{ input.datum }}" required></label>
       {% if art == "index" || art == "vergleich" %}
       <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input type="date" name="zugang" value="{{ input.zugang }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% else %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"{% endif %}></label>

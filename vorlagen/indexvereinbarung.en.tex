@@ -1,0 +1,63 @@
+<% extends "rahmen.en.tex" %>
+<# Index rent agreement (§ 557b BGB) as an addendum to the lease, with cover letter, in English.
+   Required: in writing, consumer price index for Germany. The rent stays unchanged for at least
+   one year each time; increases under § 558 BGB are excluded, under § 559 BGB only for measures
+   the landlord is not responsible for. Effective only once signed by the tenant. #>
+<% block betreff %>Agreement on an index-linked rent<% endblock %>
+<% block inhalt %>
+as discussed, << "we propose" if absender.mehrere else "I propose" >> to agree on an index-linked rent (Indexmiete, Section~557b of the German Civil Code, BGB) for the rent<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %> from << ab|datum >>. The net rent excluding service charges then follows the consumer price index for Germany (VPI) published by the Federal Statistical Office: if the index changes, either party may request a corresponding adjustment, at the earliest one year after the last change in rent in each case. There will then be no more increases to the local comparative rent.
+
+The starting point is the current net rent of << miete.alt|euro >> and the VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points. A first adjustment is possible from << index.erste_anpassung|datum >> at the earliest. The advance payment for service charges is not affected.
+
+For you, this has the following advantages:
+\begin{itemize}
+\item \textbf{Predictable and transparent:} The rent only changes with general price developments, at most once a year, and every adjustment can be checked against the official figures.
+\item \textbf{No increase to the comparative rent:} If rents in the area rise more sharply than prices, this does not affect you.
+\item \textbf{No modernisation surcharge:} After a modernisation, the rent may only rise if the work was required by law or for other reasons the landlord is not responsible for.
+\item \textbf{Also downwards:} If the index falls, you may in turn request a lower rent.
+\end{itemize}
+
+If you agree, please sign both copies of the enclosed agreement and return one of them to << "us" if absender.mehrere else "me" >>. The index-linked rent only takes effect once you have signed.
+
+Please note: The agreement is drawn up in English for your convenience. In case of doubt, German law applies.
+<% endblock %>
+<% block anlagen %>
+\setkomavar*{enclseparator}{Enclosure<% if anlagen %>s<% endif %>}
+\encl{Agreement on an index-linked rent in two copies<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+<% for ausfertigung in ["Copy for the tenant", "Copy for the landlord"] %>
+\clearpage
+\thispagestyle{empty}
+\hfill{\small << ausfertigung >>}
+
+{\Large\bfseries Addendum to the lease<% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %>\par}
+\smallskip
+{\large Agreement on an index-linked rent under Section~557b BGB\par}
+\bigskip
+
+\noindent between << absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >> \hfill(landlord)\\
+and << mieter >> \hfill(tenant)\\
+concerning the rental property << mietsache >>.
+
+\begin{enumerate}
+\item From << ab|datum >>, the net rent excluding service charges is determined by the consumer price index for Germany published by the Federal Statistical Office (index-linked rent). Initially it amounts to << miete.alt|euro >> per month. The base value is the index (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points.
+\item If the index changes, either party may request a corresponding adjustment of the rent by a declaration in text form. The declaration states the change in the index and the new rent or the increase as an amount of money. The adjusted rent is payable from the beginning of the month after next following receipt of the declaration.
+\item Apart from increases under Sections~559 to 560 BGB, the rent remains unchanged for at least one year each time. An increase under Section~558 BGB is excluded; an increase under Section~559 BGB is only permitted where the landlord has carried out building work due to circumstances for which he is not responsible.
+\item Advance payments for service charges are not affected and may be adjusted as before (Section~560 BGB).
+\item In all other respects, the lease remains unchanged.
+\end{enumerate}
+
+\vspace{2cm}
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Place, date, signature of the landlord
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Place, date, signature of all tenants
+\end{minipage}
+<% endfor %>
+<% endblock %>

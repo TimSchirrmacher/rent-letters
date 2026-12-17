@@ -1,0 +1,33 @@
+<% extends "rahmen.en.tex" %>
+<# Reminder of the next step of a graduated rent (§ 557a BGB), in English. The increase already
+   applies under the lease; the letter is only a reminder. #>
+<% block betreff %>Reminder: agreed graduated rent from << ab|datum >><% endblock %>
+<% block inhalt %>
+<% if klausel %><< klausel >> of the lease<% else %>The lease<% endif %><% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %> provides for a graduated rent (Staffelmiete, Section~557a of the German Civil Code, BGB). As agreed, your monthly net rent excluding service charges will therefore increase from << miete.alt|euro >> to << miete.neu|euro >> on << ab|datum >>. No further declaration or consent is required; this letter is only a reminder.
+
+From << ab|datum >>, your monthly rent will be:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & previously & from << ab|datum >> \\
+\midrule
+Net rent & << miete.alt|euro >> & << miete.neu|euro >> \\
+<% for teil in miete.teile %>
+\quad of which << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
+<% endfor %>
+<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
+Advance payment for service charges & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
+<% endif %>
+\midrule
+Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Please transfer the new amount from << ab|monat >><% if absender.iban %> to the account with IBAN << absender.iban >> as before<% endif %> and adjust any standing order in good time.
+<% if staffel.naechste %>
+
+The next step applies from << staffel.naechste.ab|datum >> with a net rent of << staffel.naechste.kaltmiete|euro >>.
+<% endif %>
+<% endblock %>

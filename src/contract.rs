@@ -33,6 +33,8 @@ pub struct Contract {
     /// rent-check, leer ohne Angabe
     pub lease_date: String,
     pub clause: String,
+    /// Sprache der Schreiben aus rent-check: "de" oder "en"
+    pub language: String,
     /// Andere vermietete Wohnungen aus dem eigenen Bestand als Vergleichswohnungen, die
     /// ähnlichste Fläche zuerst
     pub comparables: Vec<Comparable>,
@@ -53,7 +55,17 @@ async fn comparables(
     db: &impl GenericClient,
     unit: Option<i32>,
     area: Option<i64>,
+    language: &str,
 ) -> Result<Vec<Comparable>, AppError> {
+    let english = language == "en";
+    let number = |hundredths: i64| {
+        let text = crate::format::decimal(hundredths);
+        if english {
+            text.replace(',', ".")
+        } else {
+            text
+        }
+    };
     let rows = match db
         .query(
             "SELECT u.id, coalesce(p.street, ''), coalesce(p.postal_code, ''),
@@ -96,24 +108,42 @@ async fn comparables(
                 .map(str::to_owned)
                 .collect();
             let location: &str = row.get(5);
+            let apartment = if english { "Apartment" } else { "Wohnung" };
             parts.push(if location.is_empty() {
-                format!("Wohnung {}", row.get::<_, &str>(4))
+                format!("{apartment} {}", row.get::<_, &str>(4))
             } else {
-                format!("Wohnung {} ({location})", row.get::<_, &str>(4))
+                format!("{apartment} {} ({location})", row.get::<_, &str>(4))
             });
             if let Some(year) = row.get::<_, Option<i16>>(8) {
-                parts.push(format!("Baujahr {year}"));
+                parts.push(if english {
+                    format!("built {year}")
+                } else {
+                    format!("Baujahr {year}")
+                });
             }
-            parts.push(format!("{} m²", crate::format::decimal(unit_area)));
+            parts.push(format!("{} m²", number(unit_area)));
             if let Some(rooms) = row.get::<_, Option<i64>>(7) {
-                parts.push(format!("{} Zimmer", crate::format::decimal(rooms)));
+                parts.push(if english {
+                    format!("{} rooms", number(rooms))
+                } else {
+                    format!("{} Zimmer", number(rooms))
+                });
             }
             // Normale Leerzeichen, damit eine abgetippte Zeile gleich ist
-            let line = format!(
-                "{}: Nettokaltmiete {} € je m²",
-                parts.join(", "),
-                crate::format::amount(per_square_metre)
-            );
+            let rent = crate::format::amount(per_square_metre);
+            let line = if english {
+                let rent: String = rent
+                    .chars()
+                    .map(|c| match c {
+                        '.' => ',',
+                        ',' => '.',
+                        c => c,
+                    })
+                    .collect();
+                format!("{}: net rent €{rent} per m²", parts.join(", "))
+            } else {
+                format!("{}: Nettokaltmiete {rent} € je m²", parts.join(", "))
+            };
             let distance = area.map_or(0, |area| (area - unit_area).abs());
             (
                 distance,
@@ -140,13 +170,18 @@ impl Contract {
             .join(", ")
     }
 
-    /// "Wohnung DG (Dachgeschoss), Musterstraße 1, 12345 Ort"
-    pub fn description(&self) -> String {
-        let kind = match self.unit_kind.as_str() {
-            "commercial" => "Gewerbeeinheit",
-            "parking" => "Stellplatz",
-            "apartment" | "" => "Wohnung",
-            _ => "Mietsache",
+    /// "Wohnung DG (Dachgeschoss), Musterstraße 1, 12345 Ort", englisch "Apartment DG …"
+    pub fn description_in(&self, language: &str) -> String {
+        let english = language == "en";
+        let kind = match (self.unit_kind.as_str(), english) {
+            ("commercial", false) => "Gewerbeeinheit",
+            ("commercial", true) => "Commercial unit",
+            ("parking", false) => "Stellplatz",
+            ("parking", true) => "Parking space",
+            ("apartment" | "", false) => "Wohnung",
+            ("apartment" | "", true) => "Apartment",
+            (_, false) => "Mietsache",
+            (_, true) => "Rental property",
         };
         let mut text = if self.unit.is_empty() {
             kind.to_owned()
@@ -159,8 +194,8 @@ impl Contract {
             text.push_str(&format!(" ({})", self.location));
         }
         if !self.components.is_empty() {
-            text.push_str(" mit ");
-            text.push_str(&join_and(&self.components));
+            text.push_str(if english { " with " } else { " mit " });
+            text.push_str(&join_in(&self.components, language));
         }
         let address = self.address();
         if !address.is_empty() {
@@ -181,12 +216,13 @@ impl Contract {
     }
 }
 
-/// „A“, „A und B“, „A, B und C“
-pub fn join_and(items: &[String]) -> String {
+/// „A“, „A und B“, „A, B und C“, englisch „A, B and C“
+pub fn join_in(items: &[String], language: &str) -> String {
+    let and = if language == "en" { "and" } else { "und" };
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} und {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{} {and} {last}", rest.join(", ")),
     }
 }
 
@@ -215,7 +251,8 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
                     to_char(current_date, 'YYYY-MM-DD'), u.id,
                     coalesce(to_jsonb(k) ->> 'lease_date', ''),
-                    coalesce(to_jsonb(k) ->> 'adjustment_clause', '')
+                    coalesce(to_jsonb(k) ->> 'adjustment_clause', ''),
+                    coalesce(to_jsonb(k) ->> 'language', 'de')
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -266,7 +303,8 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         // Über to_jsonb, damit es auch vor der Migration 0011 von rent-check geht
         lease_date: row.get(14),
         clause: row.get(15),
-        comparables: comparables(db, unit_id, row.get(9)).await?,
+        language: row.get(16),
+        comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
     }))
 }
 

@@ -1,0 +1,116 @@
+<% extends "rahmen.en.tex" %>
+<# Request to increase the rent to the local comparative rent (§§ 558 to 558b BGB), in English.
+   Required: text form, justification (rent index, rent database, expert opinion or three
+   comparable apartments), for a qualified rent index its figures (§ 558a(3)). Owed from the
+   third month after receipt if the tenant consents; the consent period runs until the end of
+   the second month after receipt. #>
+<% block betreff %>Request for a rent increase under Section~558 BGB<% endblock %>
+<% block inhalt %>
+for the apartment you rent<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %>, you currently pay a monthly net rent excluding service charges of << miete.alt|euro >><% if vergleich.zuschlag %>, of which << vergleich.wohnung_alt|euro >> is for the apartment and << vergleich.zuschlag|euro >> for << vergleich.zuschlag_text >><% endif %>. The rent has been unchanged since << letzte_aenderung|datum >>.
+
+<< "We" if absender.mehrere else "I" >> hereby ask you to consent to an increase in the net rent for the apartment from << vergleich.wohnung_alt|euro >> (<< vergleich.m2_alt|euro >> per m\textsuperscript{2}) to \textbf{<< vergleich.wohnung_neu|euro >>} (<< vergleich.m2_neu|euro >> per m\textsuperscript{2}) with effect from \textbf{<< ab|datum >>} (Section~558 of the German Civil Code, BGB).
+<% if vergleich.zuschlag %>
+The rent for << vergleich.zuschlag_text >> remains unchanged.
+<% endif %>
+
+\textbf{Justification}\par
+
+The requested rent does not exceed the local comparative rent. The living space is << vergleich.flaeche|flaeche >>.
+<% if vergleich.begruendung == "mietspiegel" %>
+As justification, << "we refer" if absender.mehrere else "I refer" >> to the <% if vergleich.mietspiegel.qualifiziert %>qualified <% endif %>rent index << vergleich.mietspiegel.name >> (Section~558a(2) no.~1 BGB).
+<% if vergleich.mietspiegel.einordnung %>
+According to it, the apartment is classified as follows: << vergleich.mietspiegel.einordnung >>.
+<% endif %>
+<% if vergleich.mietspiegel.von and vergleich.mietspiegel.bis %>
+For this, the rent index shows a range of << vergleich.mietspiegel.von|euro >> to << vergleich.mietspiegel.bis|euro >> per m\textsuperscript{2}.
+<% endif %>
+<% if vergleich.mietspiegel.erlaeuterung %>
+<< vergleich.mietspiegel.erlaeuterung >>
+<% endif %>
+The local comparative rent for the apartment is therefore << vergleich.vergleichsmiete|euro >> per m\textsuperscript{2}, i.e. << vergleich.vergleichsmiete_gesamt|euro >> per month.
+<% elif vergleich.begruendung == "wohnungen" %>
+As justification, << "we name" if absender.mehrere else "I name" >> the following comparable apartments (Section~558a(2) no.~4 BGB). For each of them, at least the requested rent per m\textsuperscript{2} is paid:
+\begin{itemize}
+<% for wohnung in vergleich.wohnungen %>
+\item << wohnung >>
+<% endfor %>
+\end{itemize}
+The local comparative rent for the apartment is therefore at least << vergleich.vergleichsmiete|euro >> per m\textsuperscript{2}, i.e. << vergleich.vergleichsmiete_gesamt|euro >> per month.
+<% elif vergleich.begruendung == "gutachten" %>
+As justification, << "we refer" if absender.mehrere else "I refer" >> to the enclosed expert opinion of the publicly appointed and sworn expert << vergleich.gutachter >> dated << vergleich.gutachten_vom|datum >> (Section~558a(2) no.~3 BGB). According to it, the local comparative rent for the apartment is << vergleich.vergleichsmiete|euro >> per m\textsuperscript{2}, i.e. << vergleich.vergleichsmiete_gesamt|euro >> per month.
+<% elif vergleich.begruendung == "datenbank" %>
+As justification, << "we refer" if absender.mehrere else "I refer" >> to the enclosed information from the rent database << vergleich.datenbank >> dated << vergleich.auskunft_vom|datum >> (Section~558a(2) no.~2, Section~558e BGB). According to it, the local comparative rent for the apartment is << vergleich.vergleichsmiete|euro >> per m\textsuperscript{2}, i.e. << vergleich.vergleichsmiete_gesamt|euro >> per month.
+<% endif %>
+<% if vergleich.qualifizierter_mietspiegel %>
+
+Figures of the qualified rent index for the apartment (Section~558a(3) BGB): << vergleich.qualifizierter_mietspiegel >>
+<% endif %>
+
+The cap on rent increases is observed (Section~558(3) BGB): on << vergleich.drei_jahre_vorher|datum >>, the net rent for the apartment was << vergleich.ausgangsmiete|euro >>. Within three years it may rise by no more than << vergleich.kappung >>~\%, i.e. to << vergleich.kappungsgrenze|euro >>.
+
+From << ab|datum >>, your monthly rent will then be:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & previously & from << ab|datum >> \\
+\midrule
+Net rent for the apartment & << vergleich.wohnung_alt|euro >> & << vergleich.wohnung_neu|euro >> \\
+<% if vergleich.zuschlag %>
+Rent for << vergleich.zuschlag_text >> & << vergleich.zuschlag|euro >> & << vergleich.zuschlag|euro >> \\
+Total net rent & << miete.alt|euro >> & << miete.neu|euro >> \\
+<% endif %>
+<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
+Advance payment for service charges & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
+<% endif %>
+\midrule
+Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Please give your consent by \textbf{<< vergleich.zustimmung_bis|datum >>}, most easily with the enclosed declaration (Section~558b(2) BGB). If there are several tenants, all of them must consent. If consent has not been given by then, << "we" if absender.mehrere else "I" >> may bring an action for consent within a further three months.
+<% endblock %>
+
+<% block anlagen %>
+\setkomavar*{enclseparator}{Enclosure<% if anlagen %>s<% endif %>}
+\encl{Declaration of consent<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+\clearpage
+\thispagestyle{empty}
+\noindent
+\begin{minipage}[t]{0.47\textwidth}
+\small Tenant\\[0.5ex]
+\normalsize << empfaenger|zeilen >>
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\small To\\[0.5ex]
+\normalsize << absender.name >>\\
+<< absender.strasse >>\\
+<< absender.plz >> << absender.ort >>
+\end{minipage}
+
+\vspace{1.5cm}
+{\Large\bfseries Consent to the rent increase\par}
+\bigskip
+
+Rental property: << mietsache >>
+
+I / we consent to the request for a rent increase dated << datum|datum >>. From << ab|datum >>, the monthly net rent for the apartment will be << vergleich.wohnung_neu|euro >> instead of << vergleich.wohnung_alt|euro >>.
+<% if vergleich.zuschlag %>
+The rent for << vergleich.zuschlag_text >> remains unchanged.
+<% endif %>
+
+\vspace{2.5cm}
+\noindent
+\begin{minipage}[t]{0.35\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Place, date
+\end{minipage}\hfill
+\begin{minipage}[t]{0.55\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Signature of all tenants
+\end{minipage}
+<% endblock %>

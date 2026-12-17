@@ -1,0 +1,86 @@
+<% extends "rahmen.en.tex" %>
+<# Graduated rent agreement (§ 557a BGB) as an addendum to the lease, with cover letter, in
+   English. Required: in writing, each step as an amount in euros, the rent stays unchanged for
+   at least one year each time. During the term, increases under §§ 558 to 559b BGB are
+   excluded. Effective only once signed by the tenant. #>
+<% block betreff %>Agreement on a graduated rent<% endblock %>
+<% block inhalt %>
+as discussed, << "we propose" if absender.mehrere else "I propose" >> to agree on a graduated rent (Staffelmiete, Section~557a of the German Civil Code, BGB) for the rent<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %> from << ab|datum >>. Instead of later increases to the local comparative rent, the net rent excluding service charges is then fixed for the coming years:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+from & Net rent & Change \\
+\midrule
+currently & << miete.alt|euro >> & \\
+<% for stufe in staffel.stufen %>
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+
+The advance payment for service charges is not affected. During the term of the graduated rent<% if staffel.bis %> up to and including << staffel.bis|monat >><% endif %>, other rent increases are excluded, including after a modernisation (Section~557a(2) BGB). After that, the statutory rules apply again.
+
+For you, this has the following advantages:
+\begin{itemize}
+\item \textbf{Certainty:} You already know today what rent you will pay in each year of the term.
+\item \textbf{No increase to the comparative rent:} If rents in the area rise more sharply, this does not affect you during the term.
+\item \textbf{No modernisation surcharge:} Even after a modernisation, the rent will not be increased further.
+\item \textbf{No effort:} There are no requests for rent increases that you would have to check and consent to.
+\end{itemize}
+
+If you agree, please sign both copies of the enclosed agreement and return one of them to << "us" if absender.mehrere else "me" >>. The graduated rent only takes effect once you have signed.
+
+Please note: The agreement is drawn up in English for your convenience. In case of doubt, German law applies.
+<% endblock %>
+<% block anlagen %>
+\setkomavar*{enclseparator}{Enclosure<% if anlagen %>s<% endif %>}
+\encl{Agreement on a graduated rent in two copies<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+<% for ausfertigung in ["Copy for the tenant", "Copy for the landlord"] %>
+\clearpage
+\thispagestyle{empty}
+\hfill{\small << ausfertigung >>}
+
+{\Large\bfseries Addendum to the lease<% if vertrag_vom %> dated << vertrag_vom|datum >><% endif %>\par}
+\smallskip
+{\large Agreement on a graduated rent under Section~557a BGB\par}
+\bigskip
+
+\noindent between << absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >> \hfill(landlord)\\
+and << mieter >> \hfill(tenant)\\
+concerning the rental property << mietsache >>.
+
+\begin{enumerate}
+\item From << ab|datum >>, a graduated rent applies. The monthly net rent excluding service charges is
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+from & Net rent \\
+\midrule
+<% for stufe in staffel.stufen %>
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+\item The rent remains unchanged for at least one year each time. <% if staffel.bis %>The graduated rent applies up to and including << staffel.bis|monat >>. <% endif %>During its term, an increase under Sections~558 to 559b BGB is excluded.
+\item Advance payments for service charges are not affected and may be adjusted as before (Section~560 BGB).
+\item In all other respects, the lease remains unchanged.
+\end{enumerate}
+
+\vspace{2cm}
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Place, date, signature of the landlord
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Place, date, signature of all tenants
+\end{minipage}
+<% endfor %>
+<% endblock %>

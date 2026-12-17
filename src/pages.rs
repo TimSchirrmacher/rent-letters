@@ -811,15 +811,11 @@ pub(crate) async fn produce(
     let Some(draft) = outcome.draft.take() else {
         return Ok(Err(outcome));
     };
-    let tex = match state
-        .templates
-        .render(kind.template(), &draft.context, None)
-    {
+    let template = kind.template_in(input.language());
+    let tex = match state.templates.render(&template, &draft.context, None) {
         Ok(tex) => tex,
         Err(error) => {
-            outcome
-                .errors
-                .push(format!("Vorlage {}: {error}", kind.template()));
+            outcome.errors.push(format!("Vorlage {template}: {error}"));
             return Ok(Err(outcome));
         }
     };
@@ -1456,11 +1452,19 @@ async fn template_upload(
         .unwrap_or(&text)
         .replace("\r\n", "\n");
 
+    // Englische Vorlagen heißen *.en.tex und werden mit englischen Beispieldaten geprüft
+    let language = if name.ends_with(".en.tex") {
+        "en"
+    } else {
+        "de"
+    };
     for kind in Kind::ALL {
-        if name != "rahmen.tex" && name != kind.template() {
+        let template = kind.template_in(language);
+        if !name.starts_with("rahmen.") && name != template {
             continue;
         }
-        let input = form::sample::input(kind);
+        let mut input = form::sample::input(kind);
+        input.sprache = language.into();
         let outcome = form::evaluate(
             kind,
             &input,
@@ -1470,14 +1474,13 @@ async fn template_upload(
         let draft = outcome
             .draft
             .ok_or_else(|| anyhow::anyhow!("Beispieldaten {kind:?} ungültig"))?;
-        let tex =
-            match state
-                .templates
-                .render(kind.template(), &draft.context, Some((&name, &text)))
-            {
-                Ok(tex) => tex,
-                Err(message) => return error(format!("{name}: {message}")),
-            };
+        let tex = match state
+            .templates
+            .render(&template, &draft.context, Some((&name, &text)))
+        {
+            Ok(tex) => tex,
+            Err(message) => return error(format!("{name}: {message}")),
+        };
         match state.builder.build(&tex).await {
             Ok(_) => {}
             Err(BuildError::Latex(log)) => {
