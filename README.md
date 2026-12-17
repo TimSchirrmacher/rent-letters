@@ -117,6 +117,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.3.1 (2026-12-17)
+
+- Haus-Symbol als Favicon im Browser-Tab
+
 ### 0.3.0 (2026-12-17)
 
 - Indexmiete mit amtlichen Werten des Verbraucherpreisindex aus index-sync; bisheriger Indexmonat aus der Sollmiete, Hinterlegen trägt den neuen ein
