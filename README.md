@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.12.0 (2026-12-17)
+
+- Alle Vorlagen auch auf Englisch; die Sprache kommt aus dem Mietverhältnis und lässt sich im Formular ändern
+
 ### 0.11.0 (2026-12-17)
 
 - Vergleichsmiete: Vergleichsmiete der Wohnung, Kappungsgrenze (Miete vor drei Jahren, Modernisierungen außer Betracht) und Höchstbetrag berechnet und angezeigt; eingetragen wird nur die Erhöhung in %, leer = Höchstbetrag
