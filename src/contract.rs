@@ -446,6 +446,11 @@ pub struct Active {
 }
 
 impl Active {
+    /// Schreiben zu diesem Mietverhältnis: Adresse, Bezeichnung, ob sie zur Vertragsart passen
+    pub fn letter_kinds(&self) -> Vec<(&'static str, &'static str, bool)> {
+        crate::form::Kind::choices(&self.kind)
+    }
+
     pub fn rent(&self) -> String {
         crate::format::euro(self.base_rent)
     }

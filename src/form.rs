@@ -74,6 +74,28 @@ impl Kind {
         }
     }
 
+    /// Ob die Art zur Vertragsart (standard, graduated, index) passt: bei einer Staffelmiete nur
+    /// die Erinnerung an die nächste Stufe, bei einer Indexmiete nur die Anpassung, sonst die
+    /// Vergleichsmiete und die Vereinbarungen einer Staffel- oder Indexmiete
+    pub fn allowed(self, term_kind: &str) -> bool {
+        match term_kind {
+            "graduated" => self == Self::Graduated,
+            "index" => self == Self::Index,
+            _ => matches!(
+                self,
+                Self::Comparable | Self::GraduatedAgreement | Self::IndexAgreement
+            ),
+        }
+    }
+
+    /// Alle Arten mit Adresse, Bezeichnung und ob sie zur Vertragsart passen
+    pub fn choices(term_kind: &str) -> Vec<(&'static str, &'static str, bool)> {
+        Self::ALL
+            .iter()
+            .map(|kind| (kind.slug(), kind.label(), kind.allowed(term_kind)))
+            .collect()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Graduated => "Staffel-Erinnerung",

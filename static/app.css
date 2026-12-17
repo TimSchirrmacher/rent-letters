@@ -280,6 +280,9 @@ a.chip { text-decoration: none; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tabs a { padding: 4px 10px; border-radius: 6px; text-decoration: none; }
 .tabs a.active { color: var(--on-accent); background: var(--accent); }
+/* Schreiben, die nicht zur Vertragsart passen: ausgegraut, nicht anklickbar */
+.tabs span.disabled { padding: 4px 10px; color: var(--muted); opacity: .5; cursor: not-allowed; }
+.chip.disabled { color: var(--muted); background: transparent; border: 1px dashed var(--line); opacity: .6; cursor: not-allowed; }
 
 dl.facts {
     display: grid;

@@ -385,7 +385,8 @@ struct FormPage {
     checked: bool,
     art: &'static str,
     label: &'static str,
-    kinds: Vec<(&'static str, &'static str)>,
+    /// Adresse, Bezeichnung und ob die Art zur Vertragsart passt
+    kinds: Vec<(&'static str, &'static str, bool)>,
     contract_id: i32,
     tenant: String,
     unit: String,
@@ -580,10 +581,7 @@ fn form_page(
         checked,
         art: kind.slug(),
         label: kind.label(),
-        kinds: Kind::ALL
-            .iter()
-            .map(|kind| (kind.slug(), kind.label()))
-            .collect(),
+        kinds: Kind::choices(contract.history.kind_at(month)),
         contract_id: contract.id,
         tenant: contract.tenant.clone(),
         unit: contract.unit.clone(),
@@ -667,14 +665,16 @@ pub(crate) async fn load_contract(db: &impl GenericClient, id: i32) -> Result<Co
 }
 
 /// Art aus der Adresse, sonst passend zur Vertragsart
+/// Die gewünschte Art, wenn sie zur Vertragsart passt, sonst die passende Standard-Art
 fn kind_for(art: &str, contract: &Contract) -> Kind {
-    Kind::from_slug(art).unwrap_or(
-        match contract.history.kind_at(contract.today.first_of_month()) {
+    let term = contract.history.kind_at(contract.today.first_of_month());
+    Kind::from_slug(art)
+        .filter(|kind| kind.allowed(term))
+        .unwrap_or(match term {
             "graduated" => Kind::Graduated,
             "index" => Kind::Index,
             _ => Kind::Comparable,
-        },
-    )
+        })
 }
 
 async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) -> PageResult {
@@ -753,6 +753,12 @@ async fn submit(
     let sender = contract::sender(&**db).await?;
     drop(db);
     let sender_ok = sender.is_complete();
+    // Neue Schreiben nur in einer Art, die zur Vertragsart passt
+    if letter_id.is_none()
+        && !kind.allowed(contract.history.kind_at(contract.today.first_of_month()))
+    {
+        return Ok(Redirect::to(&format!("{BASE}/neu?vertrag={contract_id}")).into_response());
+    }
     // Vergleichswohnung aus dem eigenen Bestand übernehmen
     if let Some(unit) = input.aktion.strip_prefix("wohnung:").map(str::to_owned) {
         let mut input = input;

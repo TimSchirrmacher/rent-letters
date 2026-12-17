@@ -13,7 +13,7 @@
 </div>
 {% if letter_id.is_none() %}
 <div class="tabs panel">
-  {% for (slug, kind_label) in kinds %}<a href="/objekte/schreiben/neu?vertrag={{ contract_id }}&amp;art={{ slug }}"{% if *slug == art %} class="active"{% endif %}>{{ kind_label }}</a>{% endfor %}
+  {% for (slug, kind_label, allowed) in kinds %}{% if *allowed %}<a href="/objekte/schreiben/neu?vertrag={{ contract_id }}&amp;art={{ slug }}"{% if *slug == art %} class="active"{% endif %}>{{ kind_label }}</a>{% else %}<span class="disabled" title="Passt nicht zur Vertragsart">{{ kind_label }}</span>{% endif %}{% endfor %}
 </div>
 {% endif %}
 
