@@ -485,3 +485,10 @@ input.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3
 
 /* Schalter oder Auswahl mit ?: auf einer Linie */
 .option { display: inline-flex; align-items: center; }
+
+/* Indexwerte im Formular der Indexmiete */
+.index-values { margin-top: 14px; max-width: 420px; }
+.index-values h3 { font-size: 13px; margin: 0 0 6px; }
+.index-values table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.index-values th, .index-values td { padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.index-values tr.gap td { border-top: 2px dashed var(--line); }

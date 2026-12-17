@@ -98,6 +98,19 @@
       <label>… für <input name="zuschlag_text" value="{{ input.zuschlag_text }}" placeholder="z. B. den Stellplatz" maxlength="100"></label>
       {% endif %}
     </div>
+    {% if !index_rows.is_empty() %}
+    <div class="index-values">
+      <h3>Indexwerte<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>{{ official }}. Die letzten 13 veröffentlichten Monate, dazu {% if art == "index" %}der bisherige und der neue Monat{% else %}der Monat des Ausgangswerts{% endif %}.</span>{% if art == "index" %}<span>Die Änderung bezieht sich auf den bisherigen Wert; um so viel ändert sich die Kaltmiete.</span>{% endif %}</span></span></h3>
+      <table class="compact">
+        <thead><tr><th>Monat</th><th class="num">VPI</th>{% if art == "index" %}<th class="num">Änderung</th>{% endif %}<th></th></tr></thead>
+        <tbody>
+        {% for r in index_rows %}
+          <tr{% if r.gap %} class="gap"{% endif %}><td>{{ r.month }}</td><td class="num">{{ r.value }}</td>{% if art == "index" %}<td class="num">{{ r.change }}</td>{% endif %}<td>{% if !r.mark.is_empty() %}<span class="chip">{{ r.mark }}</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </fieldset>
 
   {% if art == "vergleich" %}

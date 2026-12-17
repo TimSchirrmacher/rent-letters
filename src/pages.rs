@@ -400,6 +400,81 @@ struct FormPage {
     back: String,
     /// Amtliche Indexwerte, z. B. „VPI 2020 = 100, zuletzt 11/2026: 124,3“, leer ohne index-sync
     official: String,
+    /// Relevante Indexwerte für Indexmiete und Indexvereinbarung, neueste zuerst
+    index_rows: Vec<IndexRow>,
+}
+
+/// Zeile der Tabelle mit den Indexwerten
+#[derive(Debug, PartialEq, Eq)]
+struct IndexRow {
+    month: String,
+    value: String,
+    /// Änderung gegenüber dem bisherigen Wert, z. B. „+6,91 %“, leer ohne bisherigen Wert
+    change: String,
+    /// „bisher“, „neu“ oder leer
+    mark: &'static str,
+    /// Lücke zur Zeile davor
+    gap: bool,
+}
+
+/// Die letzten 13 veröffentlichten Monate (also auch der Vorjahresmonat des neuesten) und dazu
+/// der bisherige und der neue Monat, neueste zuerst. Ohne index-sync leer.
+fn index_rows(
+    vpi: Option<&crate::vpi::Vpi>,
+    old: Option<Date>,
+    new: Option<Date>,
+) -> Vec<IndexRow> {
+    let Some(vpi) = vpi else {
+        return Vec::new();
+    };
+    let new = new.or_else(|| vpi.latest().map(|(month, _)| month));
+    let old_value = old.and_then(|month| vpi.get(month));
+    let mut months: Vec<Date> = vpi
+        .values
+        .iter()
+        .rev()
+        .take(13)
+        .map(|(month, _)| *month)
+        .collect();
+    months.extend(
+        old.iter()
+            .chain(new.iter())
+            .map(|month| month.first_of_month()),
+    );
+    months.sort_unstable_by(|a, b| b.cmp(a));
+    months.dedup();
+    let tenths = |value: i64| format!("{},{}", value / 100, value % 100 / 10);
+    let mut previous: Option<Date> = None;
+    months
+        .into_iter()
+        .filter_map(|month| {
+            let value = vpi.get(month)?;
+            let gap = previous.is_some_and(|before| month.add_months(1) != before);
+            previous = Some(month);
+            let change = match old_value {
+                Some(old) if old > 0 => {
+                    let percent = crate::legal::percent_change(old, value);
+                    let sign = if percent < 0 { "−" } else { "+" };
+                    let percent = percent.abs();
+                    format!("{sign}{},{:02} %", percent / 100, percent % 100)
+                }
+                _ => String::new(),
+            };
+            Some(IndexRow {
+                month: month.short_month(),
+                value: tenths(value),
+                change,
+                mark: if Some(month) == old.map(Date::first_of_month) {
+                    "bisher"
+                } else if Some(month) == new.map(Date::first_of_month) {
+                    "neu"
+                } else {
+                    ""
+                },
+                gap,
+            })
+        })
+        .collect()
 }
 
 fn form_page(
@@ -416,6 +491,20 @@ fn form_page(
     let action = match letter_id {
         Some(id) => format!("{BASE}/{id}/bearbeiten"),
         None => format!("{BASE}/neu?vertrag={}&art={}", contract.id, kind.slug()),
+    };
+    let index_rows = match kind {
+        Kind::Index => index_rows(
+            contract.vpi.as_ref(),
+            Date::parse_month(&input.index_alt_monat)
+                .or_else(|| contract.history.index_reference().map(|(_, month)| month)),
+            Date::parse_month(&input.index_neu_monat),
+        ),
+        Kind::IndexAgreement => index_rows(
+            contract.vpi.as_ref(),
+            None,
+            Date::parse_month(&input.index_alt_monat),
+        ),
+        _ => Vec::new(),
     };
     render(&FormPage {
         nav: "objekte",
@@ -459,6 +548,7 @@ fn form_page(
             .as_ref()
             .map(crate::vpi::Vpi::describe)
             .unwrap_or_default(),
+        index_rows,
         action,
         letter_id,
         sender_ok,
@@ -1332,6 +1422,27 @@ async fn template_reset(State(state): State<Shared>, Path(name): Path<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_rows_mark_old_and_new_months() {
+        let vpi = crate::vpi::sample::vpi();
+        let rows = index_rows(Some(&vpi), Date::parse_month("2025-10"), None);
+        let text: Vec<(String, &str, bool, String)> = rows
+            .iter()
+            .map(|r| (r.month.clone(), r.mark, r.gap, r.change.clone()))
+            .collect();
+        assert_eq!(
+            text,
+            [
+                ("11/2026".to_owned(), "neu", false, "+1,81 %".to_owned()),
+                ("10/2026".to_owned(), "", false, "+1,65 %".to_owned()),
+                ("10/2025".to_owned(), "bisher", true, "+0,00 %".to_owned()),
+                ("03/2023".to_owned(), "", true, "−3,29 %".to_owned()),
+            ]
+        );
+        assert_eq!(rows[0].value, "123,6");
+        assert!(index_rows(None, None, None).is_empty());
+    }
 
     #[test]
     fn accepts_only_own_pages_as_target() {
