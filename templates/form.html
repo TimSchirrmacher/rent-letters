@@ -171,8 +171,20 @@
       <label>Spanne bis €/m² <input name="spanne_bis" value="{{ input.spanne_bis }}" inputmode="decimal"></label>
       <label class="wide">Erläuterung, z. B. Zu- und Abschläge <textarea name="erlaeuterung" rows="3">{{ input.erlaeuterung }}</textarea></label>
     </div>
+    <div id="wohnungen-block">
     <strong class="small">Vergleichswohnungen</strong>
     <label>Mindestens drei, eine je Zeile: Anschrift, Geschoss, Fläche, Miete je m² <textarea name="wohnungen" rows="4">{{ input.wohnungen }}</textarea></label>
+    {% if !comparables.is_empty() %}
+    <div class="own-homes">
+      <span class="small muted">Aus dem eigenen Bestand<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Vermietete Wohnungen mit Fläche und heutiger Sollmiete, die ähnlichste Fläche zuerst. Die Miete je m² ist die Nettokaltmiete ohne Stellplatz, Küche und andere Komponenten. Namen der Mieter stehen nicht im Schreiben.</span><span>Vergleichbar heißt ähnlich in Art, Größe, Ausstattung, Beschaffenheit und Lage; für jede muss mindestens die verlangte Miete je m² gezahlt werden. Wohnungen im selben Haus sind erlaubt.</span></span></span></span>
+      <ul>
+      {% for (id, line, taken) in comparables %}
+        <li><span>{{ line }}</span>{% if taken %} <span class="chip">übernommen</span>{% else %} <button type="submit" class="secondary small" name="aktion" value="wohnung:{{ id }}" formnovalidate hx-post="{{ action }}" hx-select="#wohnungen-block" hx-target="#wohnungen-block" hx-swap="outerHTML">Übernehmen</button>{% endif %}</li>
+      {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    </div>
     <strong class="small">Gutachten oder Mietdatenbank</strong>
     <div class="fields">
       <label>Sachverständiger <input name="gutachter" value="{{ input.gutachter }}" maxlength="200"></label>

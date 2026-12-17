@@ -189,7 +189,8 @@ impl Input {
             },
             index_basis: "2020".into(),
             kappung: "20".into(),
-            begruendung: "mietspiegel".into(),
+            // Standard: drei Vergleichswohnungen, auch aus dem eigenen Bestand
+            begruendung: "wohnungen".into(),
             flaeche: contract
                 .area
                 .map(crate::format::amount_input)
@@ -1205,6 +1206,17 @@ fn comparable(
             if homes.len() < 3 {
                 check.error("Mindestens drei vergleichbare Wohnungen angeben, eine je Zeile (§ 558a Abs. 2 Nr. 4 BGB).");
             }
+            if let Some(comparable) = comparable {
+                for own in &contract.comparables {
+                    if own.per_square_metre < comparable && homes.contains(&own.line) {
+                        check.warn(format!(
+                            "Für die Vergleichswohnung „{}“ wird weniger gezahlt als die verlangte Vergleichsmiete von {} je m². Sie stützt die Erhöhung nicht.",
+                            own.line,
+                            euro(comparable)
+                        ));
+                    }
+                }
+            }
         }
         "gutachten" => {
             check.text(&input.gutachter, "Sachverständiger");
@@ -1716,6 +1728,7 @@ pub mod sample {
             components: vec!["Stellplatz 3".into()],
             lease_date: String::new(),
             clause: String::new(),
+            comparables: Vec::new(),
             history: History {
                 start: d("2022-01-01"),
                 end: None,
@@ -1762,6 +1775,7 @@ pub mod sample {
                 input.index_neu_monat = "2026-11".into();
             }
             Kind::Comparable => {
+                input.begruendung = "mietspiegel".into();
                 input.zuschlag = "40".into();
                 input.zuschlag_text = "den Stellplatz".into();
                 input.neue_kaltmiete = "700".into();

@@ -515,3 +515,9 @@ table.composition th, table.composition td { padding: 4px 10px; border-bottom: 1
 table.composition th:first-child, table.composition td:first-child { padding-left: 0; }
 table.composition tr.sum td { font-weight: 600; }
 table.composition td.part { padding-left: 14px; color: var(--muted); }
+
+/* Vergleichswohnungen aus dem eigenen Bestand */
+.own-homes { margin-top: 8px; }
+.own-homes ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.own-homes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.own-homes button.small { min-height: auto; padding: 3px 10px; font-size: 12px; }

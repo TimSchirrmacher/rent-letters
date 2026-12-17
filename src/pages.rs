@@ -412,6 +412,8 @@ struct FormPage {
     /// Kaltmiete der gewählten Stufe und davor, leer ohne Auswahl
     step_new: String,
     step_old: String,
+    /// Vergleichswohnungen aus dem eigenen Bestand: Einheit, Zeile, schon übernommen
+    comparables: Vec<(i32, String, bool)>,
 }
 
 struct StepOption {
@@ -543,6 +545,18 @@ fn form_page(
             });
         }
     }
+    let comparables = if kind == Kind::Comparable {
+        contract
+            .comparables
+            .iter()
+            .map(|own| {
+                let taken = input.wohnungen.lines().any(|line| line.trim() == own.line);
+                (own.unit_id, own.line.clone(), taken)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let preview = if kind == Kind::Index {
         form::index_preview(&input, contract)
     } else {
@@ -596,6 +610,7 @@ fn form_page(
         steps,
         step_new,
         step_old,
+        comparables,
         action,
         letter_id,
         sender_ok,
@@ -728,6 +743,25 @@ async fn submit(
     let sender = contract::sender(&**db).await?;
     drop(db);
     let sender_ok = sender.is_complete();
+    // Vergleichswohnung aus dem eigenen Bestand übernehmen
+    if let Some(unit) = input.aktion.strip_prefix("wohnung:").map(str::to_owned) {
+        let mut input = input;
+        if let Some(own) = contract
+            .comparables
+            .iter()
+            .find(|own| own.unit_id.to_string() == unit)
+            && !input.wohnungen.lines().any(|line| line.trim() == own.line)
+        {
+            let mut text = input.wohnungen.trim_end().to_owned();
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&own.line);
+            input.wohnungen = text;
+            input.begruendung = "wohnungen".into();
+        }
+        return form_page(kind, &contract, input, None, letter_id, sender_ok);
+    }
     // Neu berechnen nach geändertem Monat oder Zugang (htmx), ohne Prüfung
     if input.aktion == "vorschau" {
         return form_page(kind, &contract, input, None, letter_id, sender_ok);

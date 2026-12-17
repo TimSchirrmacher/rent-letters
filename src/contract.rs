@@ -33,6 +33,100 @@ pub struct Contract {
     /// rent-check, leer ohne Angabe
     pub lease_date: String,
     pub clause: String,
+    /// Andere vermietete Wohnungen aus dem eigenen Bestand als Vergleichswohnungen, die
+    /// ähnlichste Fläche zuerst
+    pub comparables: Vec<Comparable>,
+}
+
+/// Vergleichswohnung aus dem eigenen Bestand (§ 558a Abs. 2 Nr. 4 BGB)
+pub struct Comparable {
+    pub unit_id: i32,
+    /// Zeile für das Schreiben, ohne Namen der Mieter
+    pub line: String,
+    /// Nettokaltmiete der Wohnung ohne Komponenten je m², in Cent
+    pub per_square_metre: i64,
+}
+
+/// Vermietete Wohnungen außer `unit` mit Fläche und heutiger Sollmiete, nach Abstand der
+/// Fläche zu `area` sortiert
+async fn comparables(
+    db: &impl GenericClient,
+    unit: Option<i32>,
+    area: Option<i64>,
+) -> Result<Vec<Comparable>, AppError> {
+    let rows = match db
+        .query(
+            "SELECT u.id, coalesce(p.street, ''), coalesce(p.postal_code, ''),
+                    coalesce(p.city, ''), u.name, coalesce(u.location, ''),
+                    round(u.area * 100)::bigint, round(u.rooms * 100)::bigint, p.year_built,
+                    round((a.base_rent - coalesce((SELECT sum(ap.rent)
+                                                   FROM rent_check.amount_parts ap
+                                                   WHERE ap.contract_id = a.contract_id
+                                                     AND ap.valid_from = a.valid_from), 0))
+                          * 100)::bigint
+             FROM properties.units u
+             JOIN properties.properties p ON p.id = u.property_id
+             JOIN rent_check.contracts k ON k.unit_id = u.id
+                  AND k.start_month <= date_trunc('month', current_date)
+                  AND (k.end_month IS NULL OR k.end_month >= date_trunc('month', current_date))
+             JOIN LATERAL (SELECT * FROM rent_check.amounts a
+                           WHERE a.contract_id = k.id
+                             AND a.valid_from <= date_trunc('month', current_date)
+                           ORDER BY a.valid_from DESC LIMIT 1) a ON true
+             WHERE u.kind = 'apartment' AND u.area > 0 AND u.id IS DISTINCT FROM $1
+             ORDER BY p.name, u.name",
+            &[&unit],
+        )
+        .await
+    {
+        Ok(rows) => rows,
+        Err(error) if is_missing_access(&error) => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut list: Vec<(i64, Comparable)> = rows
+        .iter()
+        .map(|row| {
+            let unit_area: i64 = row.get(6);
+            let rent: i64 = row.get(9);
+            let per_square_metre = crate::legal::per_square_metre(rent, unit_area);
+            let place = format!("{} {}", row.get::<_, &str>(2), row.get::<_, &str>(3));
+            let mut parts: Vec<String> = [row.get::<_, &str>(1), place.trim()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let location: &str = row.get(5);
+            parts.push(if location.is_empty() {
+                format!("Wohnung {}", row.get::<_, &str>(4))
+            } else {
+                format!("Wohnung {} ({location})", row.get::<_, &str>(4))
+            });
+            if let Some(year) = row.get::<_, Option<i16>>(8) {
+                parts.push(format!("Baujahr {year}"));
+            }
+            parts.push(format!("{} m²", crate::format::decimal(unit_area)));
+            if let Some(rooms) = row.get::<_, Option<i64>>(7) {
+                parts.push(format!("{} Zimmer", crate::format::decimal(rooms)));
+            }
+            // Normale Leerzeichen, damit eine abgetippte Zeile gleich ist
+            let line = format!(
+                "{}: Nettokaltmiete {} € je m²",
+                parts.join(", "),
+                crate::format::amount(per_square_metre)
+            );
+            let distance = area.map_or(0, |area| (area - unit_area).abs());
+            (
+                distance,
+                Comparable {
+                    unit_id: row.get(0),
+                    line,
+                    per_square_metre,
+                },
+            )
+        })
+        .collect();
+    list.sort_by_key(|(distance, _)| *distance);
+    Ok(list.into_iter().map(|(_, comparable)| comparable).collect())
 }
 
 impl Contract {
@@ -172,6 +266,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         // Über to_jsonb, damit es auch vor der Migration 0011 von rent-check geht
         lease_date: row.get(14),
         clause: row.get(15),
+        comparables: comparables(db, unit_id, row.get(9)).await?,
     }))
 }
 
