@@ -64,6 +64,7 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
         .route("/objekte/schreiben/health", get(web::health))
         .route("/objekte/schreiben/static/app.css", get(web::css))
+        .route("/objekte/schreiben/static/favicon.svg", get(web::favicon))
 }
 
 fn redirect_with(path: &str, notice: &str) -> Response {
