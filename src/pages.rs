@@ -66,6 +66,7 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/health", get(web::health))
         .route("/objekte/schreiben/static/app.css", get(web::css))
         .route("/objekte/schreiben/static/favicon.svg", get(web::favicon))
+        .route("/objekte/schreiben/static/htmx.min.js", get(web::htmx))
 }
 
 fn redirect_with(path: &str, notice: &str) -> Response {
@@ -402,6 +403,8 @@ struct FormPage {
     official: String,
     /// Relevante Indexwerte für Indexmiete und Indexvereinbarung, neueste zuerst
     index_rows: Vec<IndexRow>,
+    /// Berechnete Werte der Indexmiete
+    preview: form::IndexPreview,
 }
 
 /// Zeile der Tabelle mit den Indexwerten
@@ -506,6 +509,11 @@ fn form_page(
         ),
         _ => Vec::new(),
     };
+    let preview = if kind == Kind::Index {
+        form::index_preview(&input, contract)
+    } else {
+        form::IndexPreview::default()
+    };
     render(&FormPage {
         nav: "objekte",
         errors: outcome.errors,
@@ -549,6 +557,7 @@ fn form_page(
             .map(crate::vpi::Vpi::describe)
             .unwrap_or_default(),
         index_rows,
+        preview,
         action,
         letter_id,
         sender_ok,
@@ -681,6 +690,10 @@ async fn submit(
     let sender = contract::sender(&**db).await?;
     drop(db);
     let sender_ok = sender.is_complete();
+    // Neu berechnen nach geändertem Monat oder Zugang (htmx), ohne Prüfung
+    if input.aktion == "vorschau" {
+        return form_page(kind, &contract, input, None, letter_id, sender_ok);
+    }
     if input.aktion != "erzeugen" {
         let outcome = form::evaluate(kind, &input, &contract, &sender);
         return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);

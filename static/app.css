@@ -492,3 +492,19 @@ input.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3
 .index-values table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .index-values th, .index-values td { padding: 3px 8px; border-bottom: 1px solid var(--line); }
 .index-values tr.gap td { border-top: 2px dashed var(--line); }
+
+/* Berechnete Werte im Formular der Indexmiete */
+.computed-values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 28px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: var(--bg);
+    border-radius: 8px;
+}
+.computed-values > div { display: flex; flex-direction: column; }
+.computed-values span:not(.help):not(.help-text):not(.help-text span) { font-size: 12px; color: var(--muted); }
+.computed-values b { font-size: 16px; }
+.computed-values small { font-size: 12px; color: var(--muted); }

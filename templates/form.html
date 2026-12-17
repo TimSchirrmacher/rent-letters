@@ -50,7 +50,7 @@
       <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
       <label>Datum des Schreibens <input type="date" name="datum" value="{{ input.datum }}" required></label>
       {% if art == "index" || art == "vergleich" %}
-      <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input type="date" name="zugang" value="{{ input.zugang }}" required></label>
+      <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input type="date" name="zugang" value="{{ input.zugang }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
       {% endif %}
       <label>Mietvertrag vom <input type="date" name="vertrag_vom" value="{{ input.vertrag_vom }}"></label>
       {% if art == "staffel" || art == "index" %}
@@ -76,12 +76,12 @@
       <label>Kaltmiete der Stufe in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
       {% else if art == "index" %}
       <label><span>Basisjahr des Index<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if official.is_empty() %}Werte des Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte). Amtliche Werte erscheinen hier, sobald index-sync sie abgerufen hat.{% else %}Amtliche Werte: {{ official }}. Ein leeres Wertfeld nimmt den amtlichen Wert des Monats. Bisheriger und neuer Wert kommen aus derselben Reihe, auch nach einer Umstellung des Basisjahrs.{% endif %}</span></span></span><input name="index_basis" value="{{ input.index_basis }}" maxlength="4"></label>
-      <label><span>Monat des bisherigen Werts<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Indexmonat, auf dem die jetzige Kaltmiete beruht. Vorgeschlagen ist der Indexmonat der Sollmiete in der Eingangskontrolle. Fehlt er dort, bitte bei der Sollmiete nachtragen: bei Vertragsbeginn der Monat aus dem Mietvertrag, sonst der neue Indexmonat der letzten Anpassung.</span></span></span><input type="month" name="index_alt_monat" value="{{ input.index_alt_monat }}" placeholder="JJJJ-MM" required></label>
-      <label>Indexwert bisher <input name="index_alt" value="{{ input.index_alt }}" inputmode="decimal"{% if official.is_empty() %} placeholder="z. B. 117,4" required{% else %} placeholder="amtlicher Wert"{% endif %}></label>
-      <label>Indexwert neu <input name="index_neu" value="{{ input.index_neu }}" inputmode="decimal"{% if official.is_empty() %} placeholder="z. B. 123,6" required{% else %} placeholder="amtlicher Wert"{% endif %}></label>
-      <label>Monat des neuen Werts <input type="month" name="index_neu_monat" value="{{ input.index_neu_monat }}" placeholder="JJJJ-MM" required></label>
-      <label>Neue Miete ab (Monat, optional) <input type="month" name="ab" value="{{ input.ab }}" placeholder="frühestmöglich"></label>
-      <label>Neue Kaltmiete in € (optional) <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" placeholder="nach Index"></label>
+      <label><span>Monat des bisherigen Werts<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Indexmonat, auf dem die jetzige Kaltmiete beruht. Vorgeschlagen ist der Indexmonat der Sollmiete in der Eingangskontrolle. Fehlt er dort, bitte bei der Sollmiete nachtragen: bei Vertragsbeginn der Monat aus dem Mietvertrag, sonst der neue Indexmonat der letzten Anpassung.</span></span></span><input type="month" name="index_alt_monat" value="{{ input.index_alt_monat }}" placeholder="JJJJ-MM" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
+      <label><span>Monat des neuen Werts<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Üblich ist der zuletzt veröffentlichte Monat. Die Werte, die neue Kaltmiete und ab wann sie gilt, rechnet das Formular aus den Monaten und dem Zugang.</span></span></span><input type="month" name="index_neu_monat" value="{{ input.index_neu_monat }}" placeholder="JJJJ-MM" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
+      {% if official.is_empty() %}
+      <label>Indexwert bisher <input name="index_alt" value="{{ input.index_alt }}" inputmode="decimal" placeholder="z. B. 117,4" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
+      <label>Indexwert neu <input name="index_neu" value="{{ input.index_neu }}" inputmode="decimal" placeholder="z. B. 123,6" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
+      {% endif %}
       {% else %}
       <label>Wohnfläche in m² <input name="flaeche" value="{{ input.flaeche }}" inputmode="decimal" required></label>
       <label>Neue Kaltmiete der Wohnung in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
@@ -98,6 +98,17 @@
       <label>… für <input name="zuschlag_text" value="{{ input.zuschlag_text }}" placeholder="z. B. den Stellplatz" maxlength="100"></label>
       {% endif %}
     </div>
+    <div id="index-computed">
+    {% if art == "index" %}
+    <div class="computed-values">
+      {% if !official.is_empty() %}<div><span>Indexwert bisher</span><b>{% if preview.old_index.is_empty() %}–{% else %}{{ preview.old_index }}{% endif %}</b></div>
+      <div><span>Indexwert neu</span><b>{% if preview.new_index.is_empty() %}–{% else %}{{ preview.new_index }}{% endif %}</b></div>{% endif %}
+      <div><span>Änderung</span><b>{% if preview.percent.is_empty() %}–{% else %}{{ preview.percent }}{% endif %}</b></div>
+      <div><span>Neue Miete ab</span><b>{% if preview.effective.is_empty() %}–{% else %}{{ preview.effective }}{% endif %}</b></div>
+      <div><span>Neue Kaltmiete</span><b>{% if preview.new_base.is_empty() %}–{% else %}{{ preview.new_base }}{% endif %}</b>{% if !preview.old_base.is_empty() %}<small>bisher {{ preview.old_base }}</small>{% endif %}</div>
+      <span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Berechnet, nicht einzutragen: Indexwerte aus den Monaten{% if official.is_empty() %} (ohne amtliche Werte die eingetragenen){% endif %}, die neue Miete ab dem übernächsten Monat nach Zugang (§ 557b Abs. 3 BGB) und die neue Kaltmiete genau nach der Änderung des Index.</span><span>Ändert sich ein Monat oder der Zugang, wird neu gerechnet.</span></span></span>
+    </div>
+    {% endif %}
     {% if !index_rows.is_empty() %}
     <div class="index-values">
       <h3>Indexwerte<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>{{ official }}. Die letzten 13 veröffentlichten Monate, dazu {% if art == "index" %}der bisherige und der neue Monat{% else %}der Monat des Ausgangswerts{% endif %}.</span>{% if art == "index" %}<span>Die Änderung bezieht sich auf den bisherigen Wert; um so viel ändert sich die Kaltmiete.</span>{% endif %}</span></span></h3>
@@ -111,6 +122,7 @@
       </table>
     </div>
     {% endif %}
+    </div>
   </fieldset>
 
   {% if art == "vergleich" %}

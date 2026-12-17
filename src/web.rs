@@ -232,6 +232,13 @@ pub async fn css() -> Response {
 }
 
 /// Symbol im Browser-Tab: ein Haus
+pub async fn htmx() -> Response {
+    static_file(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/htmx.min.js"),
+    )
+}
+
 pub async fn favicon() -> Response {
     static_file("image/svg+xml", include_str!("../static/favicon.svg"))
 }

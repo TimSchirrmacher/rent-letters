@@ -470,6 +470,9 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     };
     let chosen = if kind.is_agreement() {
         check.month(&input.ab, "Vereinbarung ab", kind == Kind::IndexAgreement)
+    } else if kind == Kind::Index {
+        // Ergibt sich aus dem Zugang, siehe index_preview
+        None
     } else {
         check.month(&input.ab, "Neue Miete ab", kind == Kind::Graduated)
     };
@@ -786,6 +789,62 @@ fn official(
     Some(value)
 }
 
+/// Berechnete Werte im Formular der Indexmiete, zur Anzeige. Leer, solange etwas fehlt.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct IndexPreview {
+    pub old_index: String,
+    pub new_index: String,
+    /// z. B. „+5,28 %“
+    pub percent: String,
+    /// Neue Miete ab, z. B. „02/2027“
+    pub effective: String,
+    pub old_base: String,
+    pub new_base: String,
+}
+
+/// Indexwert mit einer Nachkommastelle wie veröffentlicht, z. B. „130,0“
+fn tenths(hundredths: i64) -> String {
+    format!("{},{}", hundredths / 100, hundredths % 100 / 10)
+}
+
+/// Indexwerte aus den Monaten (amtlich, ohne index-sync die eingetragenen), neue Miete ab dem
+/// übernächsten Monat nach Zugang, neue Kaltmiete nach der Änderung des Index
+pub fn index_preview(input: &Input, contract: &Contract) -> IndexPreview {
+    let value = |text: &str, month: &str| match &contract.vpi {
+        Some(vpi) => Date::parse_month(month).and_then(|month| vpi.get(month)),
+        None => crate::format::parse_amount(text, false).ok().flatten(),
+    };
+    let old_index = value(&input.index_alt, &input.index_alt_monat);
+    let new_index = value(&input.index_neu, &input.index_neu_monat);
+    let effective = Date::parse(&input.zugang).map(legal::index_effective);
+    let old_base = effective
+        .and_then(|month| contract.history.before(month))
+        .map(|amount| amount.base);
+    let mut preview = IndexPreview {
+        old_index: old_index.map(tenths).unwrap_or_default(),
+        new_index: new_index.map(tenths).unwrap_or_default(),
+        effective: effective.map(Date::short_month).unwrap_or_default(),
+        old_base: old_base.map(euro).unwrap_or_default(),
+        ..IndexPreview::default()
+    };
+    if let (Some(old), Some(new)) = (old_index, new_index)
+        && old > 0
+    {
+        let percent = legal::percent_change(old, new);
+        preview.percent = format!(
+            "{}{} %",
+            if percent < 0 { "−" } else { "+" },
+            crate::format::decimal(percent.abs())
+        );
+        if let Some(base) = old_base
+            && new > old
+        {
+            preview.new_base = euro(legal::indexed(base, old, new));
+        }
+    }
+    preview
+}
+
 /// Basisjahr des Index: das eingetragene, sonst das der amtlichen Reihe, sonst 2020
 fn basis(check: &mut Check, vpi: Option<&Vpi>, text: &str) -> String {
     let official = vpi.map(|vpi| vpi.base_year.to_string());
@@ -897,21 +956,8 @@ fn index(
         ),
     );
     check.fact("Kaltmiete nach Index", euro(calculated));
-    let new = match check.number(&input.neue_kaltmiete, "Neue Kaltmiete", false) {
-        Some(new) if new > calculated => {
-            check.error(format!(
-                "Die neue Kaltmiete darf höchstens {} betragen (Änderung des Index).",
-                euro(calculated)
-            ));
-            None
-        }
-        Some(new) if new <= old.base => {
-            check.error("Die neue Kaltmiete muss höher sein als die bisherige.");
-            None
-        }
-        Some(new) => Some(new),
-        None => Some(calculated),
-    };
+    // Die neue Kaltmiete folgt genau dem Index, siehe index_preview
+    let new = Some(calculated);
     context["index"] = json!({
         "basis": basis,
         "alt": old_index,
@@ -1658,8 +1704,25 @@ mod tests {
         // Zugang 19.12.2026 → ab 01.02.2027; 680 × 123,6 / 117,4 = 715,91
         assert_eq!(draft.effective.iso(), "2027-02-01");
         assert_eq!(draft.new_base, 71_591);
-        let outcome = run(Kind::Index, |input| input.ab = "2027-01".into());
-        assert!(outcome.errors[0].contains("frühestens ab 01.02.2027"));
+        // „Neue Miete ab“ und „Neue Kaltmiete“ ergeben sich, Eingaben zählen nicht
+        let outcome = run(Kind::Index, |input| {
+            input.ab = "2027-01".into();
+            input.neue_kaltmiete = "690".into();
+        });
+        let draft = outcome.draft.unwrap();
+        assert_eq!(
+            (draft.effective.iso(), draft.new_base),
+            ("2027-02-01".into(), 71_591)
+        );
+        let preview = index_preview(&sample::input(Kind::Index), &sample::contract());
+        assert_eq!(
+            (
+                preview.effective.as_str(),
+                preview.new_base.as_str(),
+                preview.percent.as_str()
+            ),
+            ("02/2027", "715,91\u{a0}€", "+5,28 %")
+        );
         let outcome = run(Kind::Index, |input| input.index_neu = "117,0".into());
         assert!(outcome.errors[0].contains("nicht gestiegen"));
     }
