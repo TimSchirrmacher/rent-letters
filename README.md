@@ -120,6 +120,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.9.0 (2026-12-17)
+
+- Zusammensetzung der Miete (Wohnung, Komponenten, Vorauszahlung, Gesamt) bisher und neu im Prüfergebnis und in den Schreiben zu Index, Staffel und Vergleichsmiete (miete.teile)
+
 ### 0.8.0 (2026-12-17)
 
 - Staffel-Erinnerung: „Stufe ab“ als Auswahl der künftigen Stufen und der letzten Erhöhung, Kaltmiete aus der Sollmiete der Stufe (htmx-Neuberechnung)
