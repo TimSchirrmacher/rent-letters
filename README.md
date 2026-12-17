@@ -81,6 +81,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 | `absender.name`, `.strasse`, `.plz`, `.ort`, `.telefon`, `.email`, `.iban`, `.bank`, `.unterschrift`, `.mehrere` | Absender, `mehrere` für „wir“ statt „ich“ |
 | `miete.alt`, `.neu`, `.erhoehung`, `.vorauszahlung_alt`, `.vorauszahlung`, `.gesamt_alt`, `.gesamt_neu` | Kaltmiete, Vorauszahlung und Summe vorher und nachher |
 | `staffel.naechste.ab`, `.kaltmiete` | Staffel: die Stufe danach, falls hinterlegt |
+| `miete.teile` (je `name`, `alt`, `neu`) | Zusammensetzung der Kaltmiete: zuerst „Wohnung“, dann jede Komponente; leer ohne Komponenten. Die Prüfung im Formular zeigt dieselbe Aufstellung mit Vorauszahlung und Gesamtmiete |
 | `staffel.stufen` (je `ab`, `kaltmiete`, `erhoehung`), `staffel.bis` | Staffelvereinbarung: Stufen und optional letzter Monat |
 | `index.erste_anpassung` | Indexvereinbarung: frühester Monat der ersten Anpassung (dazu `index.basis`, `.alt`, `.alt_monat`) |
 | `index.basis`, `.alt`, `.alt_monat`, `.neu`, `.neu_monat`, `.prozent`, `.berechnet`, `.weniger` | Index: Werte in Hundertsteln, Miete nach Index, `weniger` wenn weniger verlangt wird |

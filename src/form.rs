@@ -329,6 +329,8 @@ pub struct Outcome {
     pub warnings: Vec<String>,
     /// Berechnete Werte für die Anzeige
     pub facts: Vec<(String, String)>,
+    /// Zusammensetzung der Miete: Bezeichnung, bisher, neu
+    pub composition: Vec<(String, String, String)>,
     pub draft: Option<Draft>,
 }
 
@@ -349,6 +351,7 @@ struct Check {
     errors: Vec<String>,
     warnings: Vec<String>,
     facts: Vec<(String, String)>,
+    composition: Vec<(String, String, String)>,
 }
 
 impl Check {
@@ -447,6 +450,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         errors: Vec::new(),
         warnings: Vec::new(),
         facts: Vec::new(),
+        composition: Vec::new(),
     };
     if !sender.is_complete() {
         check.error(
@@ -658,6 +662,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         }
     }
 
+    let parts = composition(history, &old, effective, new_base, kind == Kind::Index);
     context["miete"] = json!({
         "alt": old.base,
         "neu": new_base,
@@ -666,7 +671,29 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         "gesamt_alt": old.base + old.prepayment,
         "gesamt_neu": new_base + prepayment,
         "vorauszahlung_alt": old.prepayment,
+        "teile": parts.iter().map(|(name, old, new)| json!({
+            "name": name, "alt": old, "neu": new,
+        })).collect::<Vec<_>>(),
     });
+    let row = |label: &str, old: i64, new: i64| (label.to_owned(), euro(old), euro(new));
+    check
+        .composition
+        .push(row("Nettokaltmiete", old.base, new_base));
+    for (name, old_rent, new_rent) in &parts {
+        check
+            .composition
+            .push(row(&format!("davon {name}"), *old_rent, *new_rent));
+    }
+    check.composition.push(row(
+        "Vorauszahlung Betriebskosten",
+        old.prepayment,
+        prepayment,
+    ));
+    check.composition.push(row(
+        "Gesamtmiete",
+        old.base + old.prepayment,
+        new_base + prepayment,
+    ));
     if new_base != old.base {
         check.fact("Kaltmiete neu", euro(new_base));
         check.fact(
@@ -704,6 +731,7 @@ fn finish(check: Check, draft: Option<Draft>) -> Outcome {
         errors: check.errors,
         warnings: check.warnings,
         facts: check.facts,
+        composition: check.composition,
         draft,
     }
 }
@@ -1563,6 +1591,57 @@ impl Draft {
         }
         entries
     }
+}
+
+/// Zusammensetzung der Kaltmiete bisher und neu: erst die Wohnung (der Rest), dann jede
+/// Komponente wie Stellplatz oder Küche. Leer ohne Komponenten. Neu wie beim Hinterlegen.
+fn composition(
+    history: &History,
+    old: &legal::Amount,
+    effective: Date,
+    new_base: i64,
+    scale: bool,
+) -> Vec<(String, i64, i64)> {
+    let new_parts = carried_parts(history, effective, new_base, scale);
+    if old.parts.is_empty() && new_parts.is_empty() {
+        return Vec::new();
+    }
+    let names: Vec<(i32, String)> = history
+        .amounts
+        .iter()
+        .flat_map(|amount| amount.parts.iter())
+        .map(|part| (part.id, part.name.clone()))
+        .collect();
+    let mut ids: Vec<i32> = old.parts.iter().map(|part| part.id).collect();
+    for (id, _) in &new_parts {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    let rows: Vec<(String, i64, i64)> = ids
+        .into_iter()
+        .map(|id| {
+            let name = names
+                .iter()
+                .find(|(other, _)| *other == id)
+                .map_or_else(|| "Komponente".to_owned(), |(_, name)| name.clone());
+            let old_rent = old
+                .parts
+                .iter()
+                .find(|part| part.id == id)
+                .map_or(0, |part| part.rent);
+            let new_rent = new_parts
+                .iter()
+                .find(|(other, _)| *other == id)
+                .map_or(0, |(_, rent)| *rent);
+            (name, old_rent, new_rent)
+        })
+        .collect();
+    let old_rest = old.base - rows.iter().map(|row| row.1).sum::<i64>();
+    let new_rest = new_base - rows.iter().map(|row| row.2).sum::<i64>();
+    std::iter::once(("Wohnung".to_owned(), old_rest, new_rest))
+        .chain(rows)
+        .collect()
 }
 
 /// Aufteilung einer neuen Sollmiete auf die Komponenten: die einer schon hinterlegten

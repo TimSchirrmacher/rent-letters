@@ -13,6 +13,9 @@ Ab dem << ab|datum >> beträgt Ihre monatliche Miete damit:
  & bisher & ab << ab|datum >> \\
 \midrule
 Nettokaltmiete & << miete.alt|euro >> & << miete.neu|euro >> \\
+<% for teil in miete.teile %>
+\quad davon << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
+<% endfor %>
 <% if miete.vorauszahlung or miete.vorauszahlung_alt %>
 Vorauszahlung auf die Betriebskosten & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
 <% endif %>

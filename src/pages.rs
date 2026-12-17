@@ -380,6 +380,8 @@ struct FormPage {
     errors: Vec<String>,
     warnings: Vec<String>,
     facts: Vec<(String, String)>,
+    /// Zusammensetzung der Miete: Bezeichnung, bisher, neu
+    composition: Vec<(String, String, String)>,
     checked: bool,
     art: &'static str,
     label: &'static str,
@@ -551,6 +553,7 @@ fn form_page(
         errors: outcome.errors,
         warnings: outcome.warnings,
         facts: outcome.facts,
+        composition: outcome.composition,
         checked,
         art: kind.slug(),
         label: kind.label(),

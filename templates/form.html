@@ -38,6 +38,16 @@
   <dl class="facts">
     {% for (fact, value) in facts %}<dt>{{ fact }}</dt><dd>{{ value }}</dd>{% endfor %}
   </dl>
+  {% if !composition.is_empty() %}
+  <table class="composition">
+    <thead><tr><th>Zusammensetzung der Miete</th><th class="num">bisher</th><th class="num">neu</th></tr></thead>
+    <tbody>
+    {% for (label, old, new) in composition %}
+      <tr{% if label == "Nettokaltmiete" || label == "Gesamtmiete" %} class="sum"{% endif %}><td{% if label.starts_with("davon ") %} class="part"{% endif %}>{{ label }}</td><td class="num">{{ old }}</td><td class="num">{{ new }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 </div>
 {% endif %}
 

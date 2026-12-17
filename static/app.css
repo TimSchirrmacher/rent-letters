@@ -508,3 +508,10 @@ input.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3
 .computed-values span:not(.help):not(.help-text):not(.help-text span) { font-size: 12px; color: var(--muted); }
 .computed-values b { font-size: 16px; }
 .computed-values small { font-size: 12px; color: var(--muted); }
+
+/* Zusammensetzung der Miete im Ergebnis der Prüfung */
+table.composition { margin-top: 12px; border-collapse: collapse; min-width: 360px; font-size: 13px; }
+table.composition th, table.composition td { padding: 4px 10px; border-bottom: 1px solid var(--line); }
+table.composition th:first-child, table.composition td:first-child { padding-left: 0; }
+table.composition tr.sum td { font-weight: 600; }
+table.composition td.part { padding-left: 14px; color: var(--muted); }
