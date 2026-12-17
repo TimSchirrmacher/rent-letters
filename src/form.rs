@@ -7,25 +7,38 @@ use crate::{
     contract::{Contract, Sender},
     date::Date,
     format::{euro, parse_amount},
-    legal,
+    legal::{self, History},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
+    /// Erinnerung an die nächste Stufe einer vereinbarten Staffelmiete
     Graduated,
+    /// Anpassung einer vereinbarten Indexmiete
     Index,
+    /// Erhöhung bis zur ortsüblichen Vergleichsmiete
     Comparable,
+    /// Vereinbarung einer Staffelmiete, z. B. statt eines normalen Mietvertrags
+    GraduatedAgreement,
+    /// Vereinbarung einer Indexmiete
+    IndexAgreement,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Graduated, Kind::Index, Kind::Comparable];
+    pub const ALL: [Kind; 5] = [
+        Kind::Graduated,
+        Kind::Index,
+        Kind::Comparable,
+        Kind::GraduatedAgreement,
+        Kind::IndexAgreement,
+    ];
 
-    /// Aus der Adresse: staffel, index, vergleich
+    /// Aus der Adresse: staffel, index, vergleich, staffelvereinbarung, indexvereinbarung
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.slug() == slug)
     }
 
-    /// Aus der Datenbank: graduated, index, comparable
+    /// Aus der Datenbank
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.code() == code)
     }
@@ -35,14 +48,27 @@ impl Kind {
             Self::Graduated => "staffel",
             Self::Index => "index",
             Self::Comparable => "vergleich",
+            Self::GraduatedAgreement => "staffelvereinbarung",
+            Self::IndexAgreement => "indexvereinbarung",
         }
     }
 
-    /// Wie `reason` in rent_check.amounts
+    /// Art in rent_letters.letters
     pub fn code(self) -> &'static str {
         match self {
             Self::Graduated => "graduated",
             Self::Index => "index",
+            Self::Comparable => "comparable",
+            Self::GraduatedAgreement => "graduated_agreement",
+            Self::IndexAgreement => "index_agreement",
+        }
+    }
+
+    /// Anlass der Sollmiete in rent_check.amounts
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Graduated | Self::GraduatedAgreement => "graduated",
+            Self::Index | Self::IndexAgreement => "index",
             Self::Comparable => "comparable",
         }
     }
@@ -52,6 +78,8 @@ impl Kind {
             Self::Graduated => "Staffelmiete",
             Self::Index => "Indexmiete",
             Self::Comparable => "Vergleichsmiete",
+            Self::GraduatedAgreement => "Staffelvereinbarung",
+            Self::IndexAgreement => "Indexvereinbarung",
         }
     }
 
@@ -60,7 +88,19 @@ impl Kind {
             Self::Graduated => "staffel.tex",
             Self::Index => "index.tex",
             Self::Comparable => "vergleich.tex",
+            Self::GraduatedAgreement => "staffelvereinbarung.tex",
+            Self::IndexAgreement => "indexvereinbarung.tex",
         }
+    }
+
+    /// Vereinbarung mit dem Mieter statt einseitiger Erklärung
+    pub fn is_agreement(self) -> bool {
+        matches!(self, Self::GraduatedAgreement | Self::IndexAgreement)
+    }
+
+    /// Die Fristen hängen am Zugang beim Mieter
+    pub fn needs_receipt(self) -> bool {
+        matches!(self, Self::Index | Self::Comparable)
     }
 }
 
@@ -92,6 +132,10 @@ pub struct Input {
     pub index_alt_monat: String,
     pub index_neu: String,
     pub index_neu_monat: String,
+    // Staffelvereinbarung: eine Stufe je Zeile, „2027-03 850,00“
+    pub staffeln: String,
+    /// Letzter Monat der Staffelmiete, leer = mit der letzten Stufe
+    pub laufzeit_bis: String,
     // Vergleichsmiete
     pub flaeche: String,
     pub zuschlag: String,
@@ -120,21 +164,28 @@ impl Input {
     }
 
     /// Vorschlag für ein neues Schreiben: aus dem letzten Schreiben zum selben Mietverhältnis,
-    /// sonst aus Mietverhältnis und Stammdaten
+    /// sonst aus Mietverhältnis und Stammdaten. `last_same_kind` ist das letzte Schreiben der
+    /// Art, bei einer Indexmiete auch eine Indexvereinbarung.
     pub fn prefill(
         kind: Kind,
         contract: &Contract,
         last: Option<&Input>,
-        last_same_kind: Option<&Input>,
+        last_same_kind: Option<(Kind, &Input)>,
     ) -> Self {
         let today = contract.today;
+        let month = today.first_of_month();
         let mut input = Self {
             empfaenger: contract.recipient(),
             anrede: "Sehr geehrte Damen und Herren,".into(),
             mietsache: contract.description(),
             datum: today.iso(),
             zugang: today.add_days(3).iso(),
-            hinterlegen: "ja".into(),
+            // Eine Vereinbarung gilt erst mit der Unterschrift des Mieters
+            hinterlegen: if kind.is_agreement() {
+                String::new()
+            } else {
+                "ja".into()
+            },
             index_basis: "2020".into(),
             kappung: "20".into(),
             begruendung: "mietspiegel".into(),
@@ -150,10 +201,14 @@ impl Input {
             input.mietsache.clone_from(&last.mietsache);
             input.vertrag_vom.clone_from(&last.vertrag_vom);
         }
-        if let Some(last) = last_same_kind {
+        if let Some((last_kind, last)) = last_same_kind {
             input.klausel.clone_from(&last.klausel);
             match kind {
-                Kind::Graduated => {}
+                Kind::Index if last_kind == Kind::IndexAgreement => {
+                    input.index_basis.clone_from(&last.index_basis);
+                    input.index_alt.clone_from(&last.index_alt);
+                    input.index_alt_monat.clone_from(&last.index_alt_monat);
+                }
                 Kind::Index => {
                     input.index_basis.clone_from(&last.index_basis);
                     input.index_alt.clone_from(&last.index_neu);
@@ -179,26 +234,52 @@ impl Input {
                         ..keep
                     };
                 }
+                Kind::Graduated | Kind::GraduatedAgreement | Kind::IndexAgreement => {}
             }
         }
-        if kind == Kind::Graduated {
-            // Nächste hinterlegte Änderung der Kaltmiete, am liebsten eine Staffel
-            let month = today.first_of_month();
-            let current = contract.history.at(month).map(|amount| amount.base);
-            let upcoming: Vec<_> = contract
-                .history
-                .amounts
-                .iter()
-                .filter(|amount| amount.from > month && Some(amount.base) != current)
-                .collect();
-            let next = upcoming
-                .iter()
-                .find(|amount| amount.reason == "graduated")
-                .or(upcoming.first());
-            if let Some(next) = next {
-                input.ab = next.from.iso_month();
-                input.neue_kaltmiete = crate::format::amount_input(next.base);
+        match kind {
+            Kind::Graduated => {
+                // Nächste hinterlegte Änderung der Kaltmiete, am liebsten eine Staffel
+                let current = contract.history.at(month).map(|amount| amount.base);
+                let upcoming: Vec<_> = contract
+                    .history
+                    .amounts
+                    .iter()
+                    .filter(|amount| amount.from > month && Some(amount.base) != current)
+                    .collect();
+                let next = upcoming
+                    .iter()
+                    .find(|amount| amount.reason == "graduated")
+                    .or(upcoming.first());
+                if let Some(next) = next {
+                    input.ab = next.from.iso_month();
+                    input.neue_kaltmiete = crate::format::amount_input(next.base);
+                }
             }
+            Kind::Comparable => {
+                // Komponenten wie Stellplatz oder Küche bleiben unverändert
+                if let Some(current) = contract.history.at(month)
+                    && !current.parts.is_empty()
+                {
+                    let names: Vec<String> =
+                        current.parts.iter().map(|part| part.name.clone()).collect();
+                    input.zuschlag = crate::format::amount_input(current.parts_total());
+                    input.zuschlag_text = crate::contract::join_and(&names);
+                }
+            }
+            Kind::GraduatedAgreement => {
+                // Drei Stufen im Jahresabstand, frühestens ein Jahr nach der letzten Änderung
+                let since = contract.history.unchanged_since(month.add_months(1));
+                let first = month.add_months(2).max(since.add_months(12));
+                input.staffeln = (0..3)
+                    .map(|year| format!("{} ", first.add_months(12 * year).iso_month()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+            Kind::IndexAgreement => {
+                input.ab = month.add_months(1).iso_month();
+            }
+            Kind::Index => {}
         }
         input
     }
@@ -343,7 +424,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     check.text(&input.mietsache, "Mietsache");
     let date = check.date(&input.datum, "Datum des Schreibens", true);
     let contract_date = check.date(&input.vertrag_vom, "Mietvertrag vom", false);
-    let receipt = if kind == Kind::Graduated {
+    let receipt = if !kind.needs_receipt() {
         None
     } else {
         let receipt = check.date(&input.zugang, "Zugang beim Mieter", true);
@@ -354,10 +435,23 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         }
         receipt
     };
-    let chosen = check.month(&input.ab, "Neue Miete ab", kind == Kind::Graduated);
+    let chosen = if kind.is_agreement() {
+        check.month(&input.ab, "Vereinbarung ab", kind == Kind::IndexAgreement)
+    } else {
+        check.month(&input.ab, "Neue Miete ab", kind == Kind::Graduated)
+    };
+    let steps = if kind == Kind::GraduatedAgreement {
+        parse_steps(&input.staffeln).unwrap_or_else(|errors| {
+            check.errors.extend(errors);
+            Vec::new()
+        })
+    } else {
+        Vec::new()
+    };
 
     let effective = match kind {
-        Kind::Graduated => chosen,
+        Kind::Graduated | Kind::IndexAgreement => chosen,
+        Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
         Kind::Index | Kind::Comparable => receipt.map(|receipt| {
             let earliest = if kind == Kind::Index {
                 legal::index_effective(receipt)
@@ -414,7 +508,14 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let since = history.unchanged_since(effective);
     check.fact("Kaltmiete bisher", euro(old.base));
     check.fact("Unverändert seit", since.to_string());
-    check.fact("Neue Miete ab", effective.to_string());
+    check.fact(
+        if kind.is_agreement() {
+            "Vereinbarung ab"
+        } else {
+            "Neue Miete ab"
+        },
+        effective.to_string(),
+    );
 
     let mut context = json!({
         "art": kind.slug(),
@@ -465,6 +566,24 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             receipt.unwrap_or(date),
             &mut context,
         ),
+        Kind::GraduatedAgreement => graduated_agreement(
+            &mut check,
+            input,
+            contract,
+            &old,
+            effective,
+            &steps,
+            &mut context,
+        ),
+        Kind::IndexAgreement => index_agreement(
+            &mut check,
+            input,
+            contract,
+            &old,
+            effective,
+            since,
+            &mut context,
+        ),
     };
     let Some(new_base) = new_base else {
         return finish(check, None);
@@ -475,6 +594,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         .iter()
         .find(|amount| amount.from == effective)
         && existing.base != new_base
+        && !kind.is_agreement()
     {
         check.warn(format!(
             "Für {} ist in der Eingangskontrolle schon {} kalt hinterlegt. Hinterlegen ersetzt den Betrag.",
@@ -482,11 +602,12 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             euro(existing.base)
         ));
     }
-    if kind != Kind::Graduated {
+    if kind != Kind::Graduated && kind != Kind::IndexAgreement {
         let later: Vec<String> = history
             .amounts
             .iter()
             .filter(|amount| amount.from > effective)
+            .filter(|amount| !steps.iter().any(|step| step.0 == amount.from))
             .map(|amount| format!("{}: {}", amount.from.short_month(), euro(amount.base)))
             .collect();
         if !later.is_empty() {
@@ -506,15 +627,17 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         "gesamt_neu": new_base + prepayment,
         "vorauszahlung_alt": old.prepayment,
     });
-    check.fact("Kaltmiete neu", euro(new_base));
-    check.fact(
-        "Erhöhung",
-        format!(
-            "{} ({} %)",
-            euro(new_base - old.base),
-            crate::format::decimal(legal::percent_change(old.base, new_base))
-        ),
-    );
+    if new_base != old.base {
+        check.fact("Kaltmiete neu", euro(new_base));
+        check.fact(
+            "Erhöhung",
+            format!(
+                "{} ({} %)",
+                euro(new_base - old.base),
+                crate::format::decimal(legal::percent_change(old.base, new_base))
+            ),
+        );
+    }
     check.fact(
         "Gesamtmiete neu",
         format!(
@@ -570,8 +693,8 @@ fn graduated(
              Seit {since} sind es erst {months} Monate. Steht die Staffel so im Vertrag?"
         ));
     }
-    if !history.has_reason("graduated") {
-        check.warn("In der Eingangskontrolle ist keine Sollmiete als Staffel vermerkt. Ist im Mietvertrag eine Staffelmiete vereinbart?");
+    if !history.has_reason("graduated") && history.kind_at(effective) != "graduated" {
+        check.warn("In der Eingangskontrolle ist keine Staffelmiete vermerkt. Ist im Mietvertrag eine vereinbart?");
     }
     let next = history
         .amounts
@@ -608,8 +731,21 @@ fn index(
     let basis = input.index_basis.trim();
     let basis = if basis.is_empty() { "2020" } else { basis };
 
-    if contract.history.has_reason("graduated") {
-        check.warn("In der Eingangskontrolle sind Staffeln vermerkt. Staffel- und Indexmiete schließen sich aus.");
+    let history = &contract.history;
+    match (history.kind_at(effective), history.terms.is_empty()) {
+        ("index", _) => {}
+        ("graduated", true) => check.warn(
+            "In der Eingangskontrolle sind Staffeln vermerkt. Staffel- und Indexmiete schließen sich aus.",
+        ),
+        ("graduated", false) => check.error(format!(
+            "Für {} ist eine Staffelmiete als Vertragsart hinterlegt. Staffel- und Indexmiete schließen sich aus.",
+            effective.short_month()
+        )),
+        (_, false) => check.warn(format!(
+            "In der Eingangskontrolle ist für {} keine Indexmiete als Vertragsart hinterlegt. Ist sie im Mietvertrag vereinbart? Sonst zuerst eine Indexvereinbarung schließen.",
+            effective.short_month()
+        )),
+        _ => {}
     }
     let earliest = since.add_months(12);
     if earliest > effective {
@@ -733,8 +869,21 @@ fn comparable(
         }
     };
 
-    if history.has_reason("graduated") || history.has_reason("index") {
-        check.warn("In der Eingangskontrolle sind Staffel- oder Indexmieten vermerkt. Solange eine davon vereinbart ist, ist eine Erhöhung auf die Vergleichsmiete ausgeschlossen (§ 557a Abs. 2, § 557b Abs. 2 BGB).");
+    match (history.kind_at(effective), history.terms.is_empty()) {
+        ("standard", _) => {}
+        (_, true) => check.warn("In der Eingangskontrolle sind Staffel- oder Indexmieten vermerkt. Solange eine davon vereinbart ist, ist eine Erhöhung auf die Vergleichsmiete ausgeschlossen (§ 557a Abs. 2, § 557b Abs. 2 BGB)."),
+        (kind, false) => {
+            let end = history
+                .term_at(effective)
+                .and_then(|term| history.term_end(term))
+                .map(|end| format!(" bis {}", end.short_month()))
+                .unwrap_or_default();
+            check.error(format!(
+                "Für {} ist eine {}{end} vereinbart. Solange ist eine Erhöhung auf die Vergleichsmiete ausgeschlossen (§ 557a Abs. 2, § 557b Abs. 2 BGB).",
+                effective.short_month(),
+                if kind == "graduated" { "Staffelmiete" } else { "Indexmiete" },
+            ));
+        }
     }
     // Sperrfristen
     let unchanged = since.add_months(15);
@@ -896,6 +1045,354 @@ fn comparable(
     (Some(new_total), note)
 }
 
+/// Stufen einer Staffel, eine je Zeile: Monat und Kaltmiete, z. B. „2027-03 850,00“,
+/// „03/2027: 850 €“ oder „01.03.2027 850“
+pub fn parse_steps(text: &str) -> Result<Vec<(Date, i64)>, Vec<String>> {
+    let mut steps = Vec::new();
+    let mut errors = Vec::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let (month, amount) = line
+            .split_once(|c: char| c.is_whitespace() || c == ':' || c == ';')
+            .unwrap_or((line, ""));
+        let month = Date::parse_month(month).or_else(|| {
+            let mut parts = month.split('.');
+            let (_, month, year) = (parts.next()?, parts.next()?, parts.next()?);
+            Date::new(year.parse().ok()?, month.parse().ok()?, 1)
+        });
+        let amount = parse_amount(amount.trim_start_matches([':', ';', ' ']), false);
+        match (month, amount) {
+            (Some(month), Ok(Some(amount))) if amount > 0 => steps.push((month, amount)),
+            (None, _) => errors.push(format!(
+                "Staffel „{line}“: am Anfang fehlt der Monat (JJJJ-MM)."
+            )),
+            (_, Ok(_)) => errors.push(format!("Staffel „{line}“: die Kaltmiete fehlt.")),
+            (_, Err(message)) => errors.push(format!("Staffel „{line}“: {message}.")),
+        }
+    }
+    if errors.is_empty() {
+        Ok(steps)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Vereinbarung einer Staffelmiete (§ 557a BGB)
+fn graduated_agreement(
+    check: &mut Check,
+    input: &Input,
+    contract: &Contract,
+    old: &legal::Amount,
+    effective: Date,
+    steps: &[(Date, i64)],
+    context: &mut Value,
+) -> (Option<i64>, String) {
+    let history = &contract.history;
+    if steps.is_empty() {
+        check.error("Mindestens eine Stufe angeben: je Zeile Monat und Kaltmiete.");
+        return (None, String::new());
+    }
+    match history.kind_at(effective) {
+        "graduated" => check.warn(format!(
+            "Für {} ist schon eine Staffelmiete hinterlegt. Die neue Vereinbarung ersetzt sie.",
+            effective.short_month()
+        )),
+        "index" => check.warn(format!(
+            "Für {} ist eine Indexmiete hinterlegt. Die Staffelmiete ersetzt sie, beides zusammen geht nicht.",
+            effective.short_month()
+        )),
+        _ => {}
+    }
+    let mut previous: Option<(Date, i64)> = None;
+    for &(month, rent) in steps {
+        if month < effective {
+            check.error(format!(
+                "Die Stufe {} liegt vor dem Beginn der Vereinbarung ({}).",
+                month.short_month(),
+                effective.short_month()
+            ));
+        }
+        match previous {
+            Some((before, _)) if month <= before => check.error(format!(
+                "Die Stufen bitte nach Monat aufsteigend angeben ({} nach {}).",
+                month.short_month(),
+                before.short_month()
+            )),
+            Some((before, _)) if before.months_until(month) < 12 => check.error(format!(
+                "Zwischen {} und {} liegt weniger als ein Jahr. Die Miete muss jeweils mindestens ein Jahr unverändert bleiben (§ 557a Abs. 2 BGB).",
+                before.short_month(),
+                month.short_month()
+            )),
+            Some((_, before)) if rent < before => check.warn(format!(
+                "Ab {} sinkt die Miete. Ist das so gewollt?",
+                month.short_month()
+            )),
+            _ => {}
+        }
+        previous = Some((month, rent));
+    }
+    let since = history.unchanged_since(steps[0].0);
+    if steps[0].1 != old.base && since.months_until(steps[0].0) < 12 {
+        check.warn(format!(
+            "Die erste Stufe ({}) kommt weniger als ein Jahr nach der letzten Änderung der Miete ({since}).",
+            steps[0].0.short_month()
+        ));
+    }
+    let last = steps[steps.len() - 1].0;
+    let until = check.month(&input.laufzeit_bis, "Staffel bis", false);
+    if let Some(until) = until
+        && until < last
+    {
+        check.error(format!(
+            "Die Staffel endet vor ihrer letzten Stufe ({}).",
+            last.short_month()
+        ));
+    }
+    check.fact(
+        "Stufen",
+        steps
+            .iter()
+            .map(|(month, rent)| format!("{}: {}", month.short_month(), euro(*rent)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    check.fact(
+        "Laufzeit",
+        match until {
+            Some(until) => format!("bis {}, danach gesetzliche Regeln", until.short_month()),
+            None => format!("bis zur letzten Stufe {}", last.short_month()),
+        },
+    );
+    let mut before = old.base;
+    let stages: Vec<Value> = steps
+        .iter()
+        .map(|&(month, rent)| {
+            let stage = json!({ "ab": month.iso(), "kaltmiete": rent, "erhoehung": rent - before });
+            before = rent;
+            stage
+        })
+        .collect();
+    context["staffel"] = json!({
+        "stufen": stages,
+        "bis": until.map(Date::iso),
+        "letzte": last.iso(),
+    });
+    let first_change = steps
+        .iter()
+        .find(|step| step.1 != old.base)
+        .map_or(steps[0].1, |step| step.1);
+    (
+        Some(first_change),
+        format!("Staffelvereinbarung vom {}", context_date(context)),
+    )
+}
+
+/// Vereinbarung einer Indexmiete (§ 557b BGB)
+fn index_agreement(
+    check: &mut Check,
+    input: &Input,
+    contract: &Contract,
+    old: &legal::Amount,
+    effective: Date,
+    since: Date,
+    context: &mut Value,
+) -> (Option<i64>, String) {
+    let history = &contract.history;
+    let value = check.number(&input.index_alt, "Ausgangswert des Index", true);
+    let month = check.month(&input.index_alt_monat, "Monat des Ausgangswerts", true);
+    let basis = input.index_basis.trim();
+    let basis = if basis.is_empty() { "2020" } else { basis };
+    match history.kind_at(effective) {
+        "index" => check.warn(format!(
+            "Für {} ist schon eine Indexmiete hinterlegt.",
+            effective.short_month()
+        )),
+        "graduated" => check.warn(format!(
+            "Für {} ist eine Staffelmiete hinterlegt. Die Indexmiete ersetzt sie, beides zusammen geht nicht.",
+            effective.short_month()
+        )),
+        _ => {}
+    }
+    let (Some(value), Some(month)) = (value, month) else {
+        return (None, String::new());
+    };
+    if month > effective {
+        check.error(
+            "Der Ausgangswert muss aus einem Monat vor dem Beginn der Vereinbarung stammen.",
+        );
+    }
+    if let Some(date) = Date::parse(&input.datum)
+        && month < date.first_of_month().add_months(-4)
+    {
+        check.warn(format!(
+            "Der Ausgangswert ist von {}. Üblich ist der zuletzt veröffentlichte Monat.",
+            month.month_name()
+        ));
+    }
+    let first = since.add_months(12).max(effective);
+    check.fact(
+        "Ausgangswert",
+        format!(
+            "VPI ({basis} = 100) {}: {}",
+            month.short_month(),
+            crate::format::decimal(value)
+        ),
+    );
+    check.fact("Erste Anpassung frühestens ab", first.short_month());
+    context["index"] = json!({
+        "basis": basis,
+        "alt": value,
+        "alt_monat": month.iso(),
+        "erste_anpassung": first.iso(),
+    });
+    let note = format!(
+        "Indexvereinbarung vom {}, Ausgangswert VPI {} {}",
+        context_date(context),
+        month.short_month(),
+        crate::format::decimal(value)
+    );
+    (Some(old.base), note)
+}
+
+/// Neue Sollmiete für die Eingangskontrolle
+pub struct NewAmount {
+    pub from: Date,
+    pub base: i64,
+    pub prepayment: i64,
+    /// Aufteilung auf Komponenten (Komponente, Cent). Leer: die vorhandene bleibt.
+    pub parts: Vec<(i32, i64)>,
+}
+
+/// Vertragsart für die Eingangskontrolle
+pub struct NewTerm {
+    /// graduated oder index
+    pub kind: &'static str,
+    pub from: Date,
+    pub until: Option<Date>,
+    pub agreed_on: Date,
+}
+
+/// Was „Hinterlegen“ in die Eingangskontrolle schreibt
+pub struct Entries {
+    pub reason: &'static str,
+    pub note: String,
+    pub amounts: Vec<NewAmount>,
+    pub term: Option<NewTerm>,
+}
+
+impl Entries {
+    /// Meldung nach dem Hinterlegen
+    pub fn describe(&self) -> String {
+        match (&self.term, self.amounts.as_slice()) {
+            (Some(term), []) => format!(
+                "Die Indexmiete ab {} steht als Vertragsart in der Eingangskontrolle.",
+                term.from.short_month()
+            ),
+            (Some(term), amounts) => format!(
+                "Die Staffelmiete ab {} steht mit {} Stufen in der Eingangskontrolle.",
+                term.from.short_month(),
+                amounts.len()
+            ),
+            (None, [amount, ..]) => format!(
+                "Die neue Kaltmiete ab {} steht in der Eingangskontrolle.",
+                amount.from.short_month()
+            ),
+            (None, []) => String::new(),
+        }
+    }
+}
+
+impl Draft {
+    /// Sollmieten und Vertragsart, die zu diesem Schreiben in die Eingangskontrolle gehören
+    pub fn entries(&self, kind: Kind, input: &Input, history: &History) -> Entries {
+        let prepayment = |month: Date| {
+            history
+                .at(month)
+                .map_or(self.prepayment, |amount| amount.prepayment)
+        };
+        let mut entries = Entries {
+            reason: kind.reason(),
+            note: self.note.clone(),
+            amounts: Vec::new(),
+            term: None,
+        };
+        match kind {
+            Kind::GraduatedAgreement => {
+                for (from, base) in parse_steps(&input.staffeln).unwrap_or_default() {
+                    entries.amounts.push(NewAmount {
+                        from,
+                        base,
+                        prepayment: prepayment(from),
+                        parts: carried_parts(history, from, base, false),
+                    });
+                }
+                entries.term = Some(NewTerm {
+                    kind: "graduated",
+                    from: self.effective,
+                    until: Date::parse_month(&input.laufzeit_bis),
+                    agreed_on: self.date,
+                });
+            }
+            Kind::IndexAgreement => {
+                entries.term = Some(NewTerm {
+                    kind: "index",
+                    from: self.effective,
+                    until: None,
+                    agreed_on: self.date,
+                });
+            }
+            Kind::Graduated | Kind::Index | Kind::Comparable => {
+                entries.amounts.push(NewAmount {
+                    from: self.effective,
+                    base: self.new_base,
+                    prepayment: self.prepayment,
+                    parts: carried_parts(
+                        history,
+                        self.effective,
+                        self.new_base,
+                        kind == Kind::Index,
+                    ),
+                });
+            }
+        }
+        entries
+    }
+}
+
+/// Aufteilung einer neuen Sollmiete auf die Komponenten: die einer schon hinterlegten
+/// Sollmiete im selben Monat, sonst die der vorigen, bei einer Indexmiete im selben Verhältnis
+/// wie die Kaltmiete angepasst. Leer, wenn es keine gibt oder sie die Kaltmiete übersteigt.
+fn carried_parts(history: &History, month: Date, base: i64, scale: bool) -> Vec<(i32, i64)> {
+    if !scale
+        && let Some(existing) = history.amounts.iter().find(|amount| amount.from == month)
+        && !existing.parts.is_empty()
+    {
+        return existing
+            .parts
+            .iter()
+            .map(|part| (part.id, part.rent))
+            .collect();
+    }
+    let Some(previous) = history.before(month) else {
+        return Vec::new();
+    };
+    let parts: Vec<(i32, i64)> = previous
+        .parts
+        .iter()
+        .map(|part| {
+            let rent = if scale && previous.base > 0 {
+                legal::indexed(part.rent, previous.base, base)
+            } else {
+                part.rent
+            };
+            (part.id, rent)
+        })
+        .collect();
+    if parts.iter().map(|part| part.1).sum::<i64>() > base {
+        return Vec::new();
+    }
+    parts
+}
+
 fn context_date(context: &Value) -> String {
     context["datum"]
         .as_str()
@@ -907,7 +1404,7 @@ fn context_date(context: &Value) -> String {
 /// Beispieldaten zum Prüfen von Vorlagen und für die Tests
 pub mod sample {
     use super::*;
-    use crate::legal::{Amount, History};
+    use crate::legal::Amount;
 
     pub fn contract() -> Contract {
         let d = |text| Date::parse(text).unwrap();
@@ -916,6 +1413,7 @@ pub mod sample {
             base,
             prepayment,
             reason: reason.into(),
+            parts: Vec::new(),
         };
         Contract {
             id: 1,
@@ -928,6 +1426,7 @@ pub mod sample {
             postal_code: "12345".into(),
             city: "Musterstadt".into(),
             area: Some(7_250),
+            components: vec!["Stellplatz 3".into()],
             history: History {
                 start: d("2022-01-01"),
                 end: None,
@@ -937,6 +1436,7 @@ pub mod sample {
                     amount("2024-07-01", 68_000, 20_000, "prepayment"),
                     amount("2027-06-01", 72_000, 20_000, "contract"),
                 ],
+                terms: Vec::new(),
             },
             today: d("2026-12-16"),
         }
@@ -983,6 +1483,15 @@ pub mod sample {
                 input.spanne_bis = "10,60".into();
                 input.erlaeuterung =
                     "Zuschlag für die Einbauküche und das modernisierte Bad.".into();
+            }
+            Kind::GraduatedAgreement => {
+                input.staffeln = "2027-03 700,00\n2028-03 720\n03/2029: 745 €".into();
+                input.laufzeit_bis = "2030-02".into();
+            }
+            Kind::IndexAgreement => {
+                input.ab = "2027-02".into();
+                input.index_alt = "121,4".into();
+                input.index_alt_monat = "2026-11".into();
             }
         }
         input
@@ -1069,6 +1578,115 @@ mod tests {
                 .any(|e| e.contains("ein Jahr nach der letzten"))
         );
         assert!(outcome.errors.iter().any(|e| e.contains("15 Monaten")));
+    }
+
+    #[test]
+    fn graduated_agreement_checks_steps() {
+        let outcome = run(Kind::GraduatedAgreement, |_| {});
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.effective.iso(), "2027-03-01");
+        assert_eq!((draft.old_base, draft.new_base), (68_000, 70_000));
+        let stages = &draft.context["staffel"]["stufen"];
+        assert_eq!(stages[2]["kaltmiete"], 74_500);
+        assert_eq!(stages[1]["erhoehung"], 2_000);
+        let contract = sample::contract();
+        let entries = draft.entries(
+            Kind::GraduatedAgreement,
+            &sample::input(Kind::GraduatedAgreement),
+            &contract.history,
+        );
+        assert_eq!(entries.amounts.len(), 3);
+        let term = entries.term.unwrap();
+        assert_eq!(
+            (term.kind, term.until.map(Date::iso)),
+            ("graduated", Some("2030-02-01".into()))
+        );
+        // Weniger als ein Jahr zwischen zwei Stufen
+        let outcome = run(Kind::GraduatedAgreement, |input| {
+            input.staffeln = "2027-03 700\n2027-12 720".into();
+        });
+        assert!(
+            outcome
+                .errors
+                .iter()
+                .any(|e| e.contains("weniger als ein Jahr"))
+        );
+        let outcome = run(Kind::GraduatedAgreement, |input| {
+            input.staffeln = "März 700".into();
+        });
+        assert!(outcome.errors[0].contains("Monat"));
+    }
+
+    #[test]
+    fn index_agreement_records_term() {
+        let outcome = run(Kind::IndexAgreement, |_| {});
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.new_base, draft.old_base);
+        // Letzte Änderung 06/2023: erste Anpassung schon mit Beginn möglich
+        assert_eq!(draft.context["index"]["erste_anpassung"], "2027-02-01");
+        let contract = sample::contract();
+        let entries = draft.entries(
+            Kind::IndexAgreement,
+            &sample::input(Kind::IndexAgreement),
+            &contract.history,
+        );
+        assert!(entries.amounts.is_empty());
+        assert_eq!(entries.term.unwrap().kind, "index");
+    }
+
+    #[test]
+    fn terms_block_other_kinds() {
+        let mut contract = sample::contract();
+        contract.history.terms = vec![legal::Term {
+            kind: "index".into(),
+            from: Date::parse("2022-01-01").unwrap(),
+            until: None,
+        }];
+        let input = sample::input(Kind::Comparable);
+        let outcome = evaluate(Kind::Comparable, &input, &contract, &sample::sender());
+        assert!(
+            outcome
+                .errors
+                .iter()
+                .any(|e| e.contains("Indexmiete vereinbart")),
+            "{:?}",
+            outcome.errors
+        );
+        let input = sample::input(Kind::Index);
+        let outcome = evaluate(Kind::Index, &input, &contract, &sample::sender());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
+
+    #[test]
+    fn carries_parts_of_components() {
+        let mut contract = sample::contract();
+        contract.history.amounts[2].parts = vec![legal::Part {
+            id: 7,
+            name: "Stellplatz 3".into(),
+            rent: 4_000,
+        }];
+        let input = Input::prefill(Kind::Comparable, &contract, None, None);
+        assert_eq!(
+            (input.zuschlag.as_str(), input.zuschlag_text.as_str()),
+            ("40,00", "Stellplatz 3")
+        );
+        let mut input = sample::input(Kind::Index);
+        input.ab = String::new();
+        let draft = evaluate(Kind::Index, &input, &contract, &sample::sender())
+            .draft
+            .unwrap();
+        // 680 → 715,91: Stellplatz 40 → 42,11
+        let entries = draft.entries(Kind::Index, &input, &contract.history);
+        assert_eq!(entries.amounts[0].parts, vec![(7, 4_211)]);
+        let draft = run(Kind::Comparable, |_| {}).draft.unwrap();
+        let entries = draft.entries(
+            Kind::Comparable,
+            &sample::input(Kind::Comparable),
+            &contract.history,
+        );
+        assert_eq!(entries.amounts[0].parts, vec![(7, 4_000)]);
     }
 
     #[test]

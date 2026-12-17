@@ -17,7 +17,7 @@ use crate::{
     contract::{self, Active, Contract, NO_ACCESS, Sender, is_missing_access},
     date::Date,
     exchange::{Cell, FormatQuery, Table},
-    form::{self, Draft, Input, Kind, Outcome},
+    form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
     session::encode,
     store::Store,
@@ -292,6 +292,8 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
 struct AmountRow {
     from: String,
     base: String,
+    /// „davon Stellplatz 3: 40,00 €, Wohnung: 640,00 €“
+    split: String,
     prepayment: String,
     reason: &'static str,
     future: bool,
@@ -313,6 +315,10 @@ struct FormPage {
     unit: String,
     property: String,
     amounts: Vec<AmountRow>,
+    /// Vertragsart heute, z. B. „Staffelmiete bis 06/2027“, leer bei normalem Mietvertrag
+    term: String,
+    /// Nächste rechtliche Möglichkeit einer Erhöhung
+    possible: String,
     input: Input,
     action: String,
     letter_id: Option<i32>,
@@ -359,17 +365,41 @@ fn form_page(
             .map(|amount| AmountRow {
                 from: amount.from.short_month(),
                 base: euro(amount.base),
+                split: split(amount),
                 prepayment: euro(amount.prepayment),
                 reason: reason_label(&amount.reason),
                 future: amount.from > month,
             })
             .collect(),
+        term: contract::term_label(&contract.history, month),
+        possible: contract
+            .history
+            .next_possible(contract.today)
+            .map(|possibility| possibility.describe(contract.today))
+            .unwrap_or_default(),
         input,
         back: encode(&action),
         action,
         letter_id,
         sender_ok,
     })
+}
+
+/// „davon Stellplatz 3: 40,00 €, Wohnung: 640,00 €“, leer ohne Komponenten
+fn split(amount: &crate::legal::Amount) -> String {
+    if amount.parts.is_empty() {
+        return String::new();
+    }
+    let mut items: Vec<String> = amount
+        .parts
+        .iter()
+        .map(|part| format!("{}: {}", part.name, euro(part.rent)))
+        .collect();
+    items.push(format!(
+        "Wohnung: {}",
+        euro(amount.base - amount.parts_total())
+    ));
+    format!("davon {}", items.join(", "))
 }
 
 #[derive(Deserialize, Default)]
@@ -394,15 +424,15 @@ async fn load_contract(db: &impl GenericClient, id: i32) -> Result<Contract, App
     }
 }
 
-/// Art aus der Adresse, sonst passend zu den vermerkten Sollmieten
+/// Art aus der Adresse, sonst passend zur Vertragsart
 fn kind_for(art: &str, contract: &Contract) -> Kind {
-    Kind::from_slug(art).unwrap_or(if contract.history.has_reason("graduated") {
-        Kind::Graduated
-    } else if contract.history.has_reason("index") {
-        Kind::Index
-    } else {
-        Kind::Comparable
-    })
+    Kind::from_slug(art).unwrap_or(
+        match contract.history.kind_at(contract.today.first_of_month()) {
+            "graduated" => Kind::Graduated,
+            "index" => Kind::Index,
+            _ => Kind::Comparable,
+        },
+    )
 }
 
 async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) -> PageResult {
@@ -414,10 +444,13 @@ async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) ->
     let kind = kind_for(&query.art, &contract);
     let previous = load_letters(&**db, Some(id)).await?;
     let last = previous.first().map(|letter| &letter.inputs);
+    // Für eine Indexanpassung zählt auch der Ausgangswert einer Indexvereinbarung
     let last_same_kind = previous
         .iter()
-        .find(|letter| letter.kind == kind)
-        .map(|letter| &letter.inputs);
+        .find(|letter| {
+            letter.kind == kind || (kind == Kind::Index && letter.kind == Kind::IndexAgreement)
+        })
+        .map(|letter| (letter.kind, &letter.inputs));
     let input = Input::prefill(kind, &contract, last, last_same_kind);
     let sender = contract::sender(&**db).await?;
     form_page(kind, &contract, input, None, None, sender.is_complete())
@@ -573,7 +606,8 @@ async fn submit(
         &[&id, &file],
     )
     .await?;
-    if record && let Err(message) = record_amount(&*tx, contract.id, kind, &draft).await? {
+    let entries = draft.entries(kind, &input, &contract.history);
+    if record && let Err(message) = record_entries(&*tx, contract.id, &entries).await? {
         drop(tx);
         outcome.errors.push(message);
         return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
@@ -586,27 +620,40 @@ async fn submit(
         eprintln!("Alte Dateien {old} nicht gelöscht: {error:#}");
     }
     let notice = if record {
-        format!(
-            "Schreiben erzeugt. Die neue Kaltmiete ab {} steht in der Eingangskontrolle.",
-            draft.effective.short_month()
-        )
+        format!("Schreiben erzeugt. {}", entries.describe())
     } else {
         "Schreiben erzeugt.".to_owned()
     };
     Ok(redirect_with(&format!("{BASE}/{id}"), &notice))
 }
 
-/// Trägt die neue Kaltmiete als Sollmiete in die Eingangskontrolle ein. Eine vorhandene
-/// Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung und ein
-/// vorhandener Vermerk bleiben. Fehlt das Recht dazu, kommt eine Meldung statt eines Fehlers.
-async fn record_amount(
+const NO_WRITE: &str = "Die Eingangskontrolle nimmt noch keine Sollmieten und Vertragsarten von \
+    hier an (Rolle rent_check_amounts_writer). Den Stack in Portainer aktualisieren, damit db-init \
+    sie einrichtet, oder ohne „In der Eingangskontrolle hinterlegen“ erzeugen.";
+
+/// Trägt Sollmieten mit ihrer Aufteilung und die Vertragsart in die Eingangskontrolle ein.
+/// Eine vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung und
+/// ein vorhandener Vermerk bleiben. Fehlt das Recht dazu, kommt eine Meldung statt eines Fehlers.
+async fn record_entries(
     db: &impl GenericClient,
     contract_id: i32,
-    kind: Kind,
-    draft: &Draft,
+    entries: &Entries,
 ) -> Result<Result<(), String>, AppError> {
-    let result = db
-        .execute(
+    match write_entries(db, contract_id, entries).await {
+        Ok(()) => Ok(Ok(())),
+        Err(error) if is_missing_access(&error) => Ok(Err(NO_WRITE.into())),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn write_entries(
+    db: &impl GenericClient,
+    contract_id: i32,
+    entries: &Entries,
+) -> Result<(), tokio_postgres::Error> {
+    for amount in &entries.amounts {
+        let from = amount.from.iso();
+        db.execute(
             "INSERT INTO rent_check.amounts AS a
                  (contract_id, valid_from, base_rent, prepayment, reason, note)
              VALUES ($1, $2::text::date, $3::bigint / 100.0, $4::bigint / 100.0, $5, $6)
@@ -615,24 +662,52 @@ async fn record_amount(
                  note = coalesce(nullif(a.note, ''), excluded.note)",
             &[
                 &contract_id,
-                &draft.effective.iso(),
-                &draft.new_base,
-                &draft.prepayment,
-                &kind.code(),
-                &draft.note,
+                &from,
+                &amount.base,
+                &amount.prepayment,
+                &entries.reason,
+                &entries.note,
             ],
         )
-        .await;
-    match result {
-        Ok(_) => Ok(Ok(())),
-        Err(error) if is_missing_access(&error) => Ok(Err(
-            "Die Eingangskontrolle nimmt noch keine Sollmieten von hier an (Rolle \
-             rent_check_amounts_writer). Den Stack neu starten, damit db-init sie einrichtet, \
-             oder ohne „In der Eingangskontrolle hinterlegen“ erzeugen."
-                .into(),
-        )),
-        Err(error) => Err(error.into()),
+        .await?;
+        if amount.parts.is_empty() {
+            continue;
+        }
+        db.execute(
+            "DELETE FROM rent_check.amount_parts WHERE contract_id = $1 AND valid_from = $2::text::date",
+            &[&contract_id, &from],
+        )
+        .await?;
+        for (part, rent) in &amount.parts {
+            db.execute(
+                "INSERT INTO rent_check.amount_parts (contract_id, valid_from, part_id, rent)
+                 VALUES ($1, $2::text::date, $3, $4::bigint / 100.0)",
+                &[&contract_id, &from, part, rent],
+            )
+            .await?;
+        }
     }
+    if let Some(term) = &entries.term {
+        db.execute(
+            "INSERT INTO rent_check.terms AS t
+                 (contract_id, valid_from, valid_until, kind, agreed_on, note)
+             VALUES ($1, $2::text::date, $3::text::date, $4, $5::text::date, $6)
+             ON CONFLICT (contract_id, valid_from) DO UPDATE
+             SET valid_until = excluded.valid_until, kind = excluded.kind,
+                 agreed_on = excluded.agreed_on,
+                 note = coalesce(nullif(t.note, ''), excluded.note)",
+            &[
+                &contract_id,
+                &term.from.iso(),
+                &term.until.map(crate::date::Date::iso),
+                &term.kind,
+                &term.agreed_on.iso(),
+                &entries.note,
+            ],
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 // Ein Schreiben
@@ -664,6 +739,10 @@ struct LetterPage {
     file: String,
     has_pdf: bool,
     has_tex: bool,
+    /// Vereinbarung statt Anpassung
+    agreement: bool,
+    /// Stufen einer Staffelvereinbarung: Monat, Kaltmiete
+    steps: Vec<(String, String)>,
 }
 
 async fn letter_page(
@@ -705,6 +784,13 @@ async fn letter_page(
         note: letter.note,
         created: letter.created,
         updated: letter.updated,
+        agreement: letter.kind.is_agreement(),
+        steps: form::parse_steps(&letter.inputs.staffeln)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|_| letter.kind == Kind::GraduatedAgreement)
+            .map(|(month, rent)| (month.short_month(), euro(rent)))
+            .collect(),
         file: letter.file,
         has_pdf,
         has_tex,
@@ -782,9 +868,11 @@ async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult 
         note: letter.note.clone(),
         context: serde_json::Value::Null,
     };
+    let contract = load_contract(&**db, letter.contract_id).await?;
+    let entries = draft.entries(letter.kind, &letter.inputs, &contract.history);
     let tx = db.transaction().await?;
     let path = format!("{BASE}/{id}");
-    if let Err(message) = record_amount(&*tx, letter.contract_id, letter.kind, &draft).await? {
+    if let Err(message) = record_entries(&*tx, letter.contract_id, &entries).await? {
         return Ok(redirect_with(&path, &message));
     }
     tx.execute(
@@ -793,13 +881,7 @@ async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult 
     )
     .await?;
     tx.commit().await?;
-    Ok(redirect_with(
-        &path,
-        &format!(
-            "Die neue Kaltmiete ab {} steht in der Eingangskontrolle.",
-            letter.effective.short_month()
-        ),
-    ))
+    Ok(redirect_with(&path, &entries.describe()))
 }
 
 #[derive(Deserialize, Default)]

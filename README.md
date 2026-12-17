@@ -2,15 +2,21 @@
 
 Mietanpassungsschreiben unter `/objekte/schreiben/`. Teil von [immobilien-stack](https://github.com/TimSchirrmacher/immobilien-stack).
 
-Drei Arten, jede mit eigener LaTeX-Vorlage:
+Fünf Arten, jede mit eigener LaTeX-Vorlage:
 
 - **Staffelmiete** (§ 557a BGB): Erinnerung an die nächste Staffel. Die Erhöhung gilt schon nach dem Vertrag; vorgeschlagen wird die nächste Änderung der Kaltmiete aus der Eingangskontrolle.
 - **Indexmiete** (§ 557b BGB): Erklärung der Anpassung mit altem und neuem Verbraucherpreisindex, Änderung in Prozent und neuer Miete. Zu zahlen ab dem übernächsten Monat nach Zugang, die Miete muss davor ein Jahr unverändert gewesen sein.
 - **Vergleichsmiete** (§§ 558 bis 558b BGB): Mieterhöhungsverlangen mit Begründung durch Mietspiegel, drei Vergleichswohnungen, Gutachten oder Mietdatenbank, Kappungsgrenze und Zustimmungserklärung als letzte Seite. Geschuldet ab dem dritten Monat nach Zugang, Zustimmungsfrist bis zum Ende des zweiten.
+- **Staffelvereinbarung** (§ 557a BGB): Vorschlag, einen normalen Mietvertrag einvernehmlich in eine Staffelmiete zu überführen. Anschreiben mit den Stufen und der Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Jede Stufe muss mindestens ein Jahr gelten; optional mit Ende („Staffel bis“), danach gilt wieder der normale Vertrag.
+- **Indexvereinbarung** (§ 557b BGB): ebenso für eine Indexmiete, mit Basisjahr und Ausgangswert des Verbraucherpreisindex. Die erste Anpassung geht frühestens ein Jahr nach der letzten Änderung der Miete.
+
+Vertragsart und Fristen: Je Mietverhältnis steht in rent-check die Vertragsart mit Zeitraum (normal, Staffel- oder Indexmiete). Danach richtet sich, was erlaubt ist: Während einer Staffel gibt es keine Erhöhung nach §§ 558 bis 559b, während einer Indexmiete keine Vergleichsmiete. Fehlt die Angabe, schätzt der Service sie aus den Anlässen der Sollmieten und warnt nur. Übersicht und Formular zeigen die Vertragsart und, wenn keine Änderung vereinbart ist, die nächste rechtliche Möglichkeit, z. B. „Vergleichsmiete: Verlangen ab 01.06.2027, wirksam ab 09/2027“ oder „Indexanpassung: Erklärung ab …“, nach einer Staffel ab ihrem Ende (`src/legal.rs`, Kopie in properties).
+
+Komponenten: Hat die Einheit in properties Komponenten wie Stellplatz oder Küche und ist die Kaltmiete in rent-check auf sie aufgeteilt, nennt die Mietsache sie („Wohnung WE 1 mit Stellplatz 3“). Bei der Vergleichsmiete ist ihr Anteil als unveränderter Zuschlag vorbefüllt, beim Index steigen alle Teile mit. Hinterlegen übernimmt die Aufteilung in die neue Sollmiete.
 
 Das Formular füllt vor, was die Daten hergeben: Mieter und Anschrift aus Eingangskontrolle und Stammdaten, Wohnfläche, Sollmieten, beim Index den letzten Indexwert aus dem vorigen Schreiben. „Prüfen“ rechnet die neue Miete aus und prüft Fristen und Grenzen: Zugang und frühester Monat, ein Jahr bzw. 15 Monate unveränderte Miete (Erhöhungen nach Modernisierung zählen nicht), Kappungsgrenze gegen die Miete drei Jahre vor dem Wirksamwerden, ortsübliche Vergleichsmiete und Spanne des Mietspiegels. Was nicht passt, verhindert das Schreiben; was nur auffällt, steht als Hinweis da.
 
-„Erzeugen“ rendert die Vorlage, lässt [latex-builder](https://github.com/TimSchirrmacher/latex-builder) das PDF bauen und legt PDF und LaTeX im Datenverzeichnis ab. Mit „In der Eingangskontrolle hinterlegen“ steht die neue Kaltmiete ab dem Monat als Sollmiete in [rent-check](https://github.com/TimSchirrmacher/rent-check), mit Anlass und Vermerk; eine schon vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung bleibt. Bei der Vergleichsmiete ist die Miete erst mit der Zustimmung geschuldet: hinterlegen lässt sie sich auch später auf der Seite des Schreibens.
+„Erzeugen“ rendert die Vorlage, lässt [latex-builder](https://github.com/TimSchirrmacher/latex-builder) das PDF bauen und legt PDF und LaTeX im Datenverzeichnis ab. Mit „In der Eingangskontrolle hinterlegen“ steht die neue Kaltmiete ab dem Monat als Sollmiete in [rent-check](https://github.com/TimSchirrmacher/rent-check), mit Anlass und Vermerk; eine schon vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung bleibt. Bei der Vergleichsmiete ist die Miete erst mit der Zustimmung geschuldet, bei den Vereinbarungen erst mit der Unterschrift des Mieters: hinterlegen lässt sie sich auch später auf der Seite des Schreibens. Eine Vereinbarung hinterlegt die Vertragsart (`rent_check.terms`), eine Staffelvereinbarung auch alle Stufen als Sollmieten.
 
 Den Absender (Name, Anschrift, Telefon, E-Mail, IBAN, Unterschrift, „wir“ oder „ich“) pflegt die Seite „Absender“, einmal für alle Schreiben. Fehlt er, verlinkt das Formular dorthin und kommt nach dem Speichern zurück.
 
@@ -32,7 +38,7 @@ Der Service läuft als User 65532 und braucht Schreibrechte; im Stack setzt sie 
 
 ## Vorlagen
 
-Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, die den Rahmen erweitern. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
+Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, die den Rahmen erweitern. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
 
 Syntax ([minijinja](https://docs.rs/minijinja) mit eigenen Klammern, damit sie sich nicht mit LaTeX beißen):
 
@@ -62,7 +68,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 | Variable | Inhalt |
 |---|---|
-| `art` | `staffel`, `index` oder `vergleich` |
+| `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung` oder `indexvereinbarung` |
 | `datum`, `zugang`, `ab` | Datum des Schreibens, Zugang beim Mieter, erster Tag der neuen Miete |
 | `empfaenger`, `anrede`, `mietsache` | wie im Formular |
 | `vertrag_vom`, `klausel`, `zusatz`, `anlagen` | optional; `anlagen` ist eine Liste |
@@ -71,6 +77,8 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 | `absender.name`, `.strasse`, `.plz`, `.ort`, `.telefon`, `.email`, `.iban`, `.bank`, `.unterschrift`, `.mehrere` | Absender, `mehrere` für „wir“ statt „ich“ |
 | `miete.alt`, `.neu`, `.erhoehung`, `.vorauszahlung_alt`, `.vorauszahlung`, `.gesamt_alt`, `.gesamt_neu` | Kaltmiete, Vorauszahlung und Summe vorher und nachher |
 | `staffel.naechste.ab`, `.kaltmiete` | Staffel: die Stufe danach, falls hinterlegt |
+| `staffel.stufen` (je `ab`, `kaltmiete`, `erhoehung`), `staffel.bis` | Staffelvereinbarung: Stufen und optional letzter Monat |
+| `index.erste_anpassung` | Indexvereinbarung: frühester Monat der ersten Anpassung (dazu `index.basis`, `.alt`, `.alt_monat`) |
 | `index.basis`, `.alt`, `.alt_monat`, `.neu`, `.neu_monat`, `.prozent`, `.berechnet`, `.weniger` | Index: Werte in Hundertsteln, Miete nach Index, `weniger` wenn weniger verlangt wird |
 | `vergleich.flaeche`, `.wohnung_alt`, `.wohnung_neu`, `.m2_alt`, `.m2_neu`, `.zuschlag`, `.zuschlag_text` | Vergleichsmiete: Wohnung ohne den unveränderten Teil (z. B. Stellplatz) |
 | `vergleich.vergleichsmiete`, `.vergleichsmiete_gesamt`, `.kappung`, `.ausgangsmiete`, `.kappungsgrenze`, `.drei_jahre_vorher`, `.zustimmung_bis` | Grenzen und Frist |
@@ -80,7 +88,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 ## Datenbank
 
-Schema `rent_letters`, siehe [migrations/](migrations): Absender und die Liste der Schreiben mit allen Eingaben. Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (nur `INSERT` und `UPDATE` auf `rent_check.amounts`). Alle drei Rollen richtet db-init in immobilien-stack ein.
+Schema `rent_letters`, siehe [migrations/](migrations): Absender und die Liste der Schreiben mit allen Eingaben. Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (`INSERT` und `UPDATE` auf `rent_check.amounts` und `rent_check.terms`, dazu `DELETE` auf die Aufteilung `rent_check.amount_parts`). Gibt es Vertragsart oder Komponenten noch nicht, arbeitet der Service ohne sie. Alle drei Rollen richtet db-init in immobilien-stack ein.
 
 ## Konfiguration
 

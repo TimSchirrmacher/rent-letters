@@ -1,0 +1,54 @@
+<% extends "rahmen.tex" %>
+<# Vereinbarung einer Indexmiete (§ 557b BGB) als Nachtrag zum Mietvertrag, mit Anschreiben.
+   Pflicht: schriftlich, Verbraucherpreisindex für Deutschland. Die Miete bleibt jeweils
+   mindestens ein Jahr unverändert, Erhöhungen nach § 558 BGB sind ausgeschlossen, nach § 559
+   BGB nur bei Maßnahmen, die der Vermieter nicht zu vertreten hat. Wirksam erst mit der
+   Unterschrift des Mieters. #>
+<% block betreff %>Vereinbarung einer Indexmiete<% endblock %>
+<% block inhalt %>
+wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete gibt es dann nicht mehr.
+
+Ausgangspunkt sind die heutige Nettokaltmiete von << miete.alt|euro >> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. Eine erste Anpassung ist frühestens ab dem << index.erste_anpassung|datum >> möglich. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt.
+
+Wenn Sie einverstanden sind, unterschreiben Sie bitte beide Ausfertigungen der beigefügten Vereinbarung und senden Sie << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit Ihrer Unterschrift gilt die Indexmiete.
+<% endblock %>
+<% block anlagen %>
+\setkomavar*{enclseparator}{Anlage<% if anlagen %>n<% endif %>}
+\encl{Vereinbarung einer Indexmiete in zwei Ausfertigungen<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+<% for ausfertigung in ["Ausfertigung für den Mieter", "Ausfertigung für den Vermieter"] %>
+\clearpage
+\thispagestyle{empty}
+\hfill{\small << ausfertigung >>}
+
+{\Large\bfseries Nachtrag zum Mietvertrag<% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %>\par}
+\smallskip
+{\large Vereinbarung einer Indexmiete nach §~557b BGB\par}
+\bigskip
+
+\noindent zwischen << absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >> \hfill(Vermieter)\\
+und << mieter >> \hfill(Mieter)\\
+über die Mietsache << mietsache >>.
+
+\begin{enumerate}
+\item Ab dem << ab|datum >> wird die Nettokaltmiete durch den vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland bestimmt (Indexmiete). Sie beträgt zu Beginn monatlich << miete.alt|euro >>. Ausgangswert ist der Index (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten.
+\item Ändert sich der Index, kann jede Vertragspartei durch Erklärung in Textform eine entsprechende Anpassung der Miete verlangen. Die Erklärung gibt die eingetretene Änderung des Index und die neue Miete oder die Erhöhung in einem Geldbetrag an. Die geänderte Miete ist ab dem Beginn des übernächsten Monats nach dem Zugang der Erklärung zu zahlen.
+\item Die Miete bleibt, von Erhöhungen nach den §§~559 bis 560 BGB abgesehen, jeweils mindestens ein Jahr unverändert. Eine Erhöhung nach §~558 BGB ist ausgeschlossen, eine nach §~559 BGB nur, soweit der Vermieter bauliche Maßnahmen auf Grund von Umständen durchgeführt hat, die er nicht zu vertreten hat.
+\item Vorauszahlungen auf die Betriebskosten bleiben unberührt und können wie bisher angepasst werden (§~560 BGB).
+\item Im Übrigen gilt der Mietvertrag unverändert fort.
+\end{enumerate}
+
+\vspace{2cm}
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Ort, Datum, Unterschrift Vermieter
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Ort, Datum, Unterschrift aller Mieter
+\end{minipage}
+<% endfor %>
+<% endblock %>

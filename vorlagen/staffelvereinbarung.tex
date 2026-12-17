@@ -1,0 +1,76 @@
+<% extends "rahmen.tex" %>
+<# Vereinbarung einer Staffelmiete (§ 557a BGB) als Nachtrag zum Mietvertrag, mit Anschreiben.
+   Pflicht: schriftlich, jede Stufe als Betrag in Euro, die Miete bleibt jeweils mindestens ein
+   Jahr unverändert. Während der Laufzeit sind Erhöhungen nach §§ 558 bis 559b BGB
+   ausgeschlossen. Wirksam erst mit der Unterschrift des Mieters. #>
+<% block betreff %>Vereinbarung einer Staffelmiete<% endblock %>
+<% block inhalt %>
+wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Staffelmiete zu vereinbaren (§~557a BGB). Statt späterer Erhöhungen bis zur ortsüblichen Vergleichsmiete steht die Nettokaltmiete damit für die nächsten Jahre fest:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ab & Nettokaltmiete & Änderung \\
+\midrule
+bisher & << miete.alt|euro >> & \\
+<% for stufe in staffel.stufen %>
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+
+Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
+
+Wenn Sie einverstanden sind, unterschreiben Sie bitte beide Ausfertigungen der beigefügten Vereinbarung und senden Sie << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit Ihrer Unterschrift gilt die Staffelmiete.
+<% endblock %>
+<% block anlagen %>
+\setkomavar*{enclseparator}{Anlage<% if anlagen %>n<% endif %>}
+\encl{Vereinbarung einer Staffelmiete in zwei Ausfertigungen<% for anlage in anlagen %>\\<< anlage >><% endfor %>}
+<% endblock %>
+
+<% block nachtrag %>
+<% for ausfertigung in ["Ausfertigung für den Mieter", "Ausfertigung für den Vermieter"] %>
+\clearpage
+\thispagestyle{empty}
+\hfill{\small << ausfertigung >>}
+
+{\Large\bfseries Nachtrag zum Mietvertrag<% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %>\par}
+\smallskip
+{\large Vereinbarung einer Staffelmiete nach §~557a BGB\par}
+\bigskip
+
+\noindent zwischen << absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >> \hfill(Vermieter)\\
+und << mieter >> \hfill(Mieter)\\
+über die Mietsache << mietsache >>.
+
+\begin{enumerate}
+\item Ab dem << ab|datum >> gilt eine Staffelmiete. Die monatliche Nettokaltmiete beträgt
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+ab & Nettokaltmiete \\
+\midrule
+<% for stufe in staffel.stufen %>
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+\item Die Miete bleibt jeweils mindestens ein Jahr unverändert. <% if staffel.bis %>Die Staffelmiete gilt bis einschließlich << staffel.bis|monat >>. <% endif %>Während ihrer Laufzeit ist eine Erhöhung nach den §§~558 bis 559b BGB ausgeschlossen.
+\item Vorauszahlungen auf die Betriebskosten bleiben unberührt und können wie bisher angepasst werden (§~560 BGB).
+\item Im Übrigen gilt der Mietvertrag unverändert fort.
+\end{enumerate}
+
+\vspace{2cm}
+\noindent
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Ort, Datum, Unterschrift Vermieter
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\rule{\linewidth}{0.4pt}\\
+\small Ort, Datum, Unterschrift aller Mieter
+\end{minipage}
+<% endfor %>
+<% endblock %>

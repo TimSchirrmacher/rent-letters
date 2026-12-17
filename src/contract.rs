@@ -6,7 +6,7 @@ use tokio_postgres::{GenericClient, error::SqlState};
 
 use crate::{
     date::Date,
-    legal::{Amount, History},
+    legal::{Amount, History, Part, Term},
     web::AppError,
 };
 
@@ -22,6 +22,8 @@ pub struct Contract {
     pub city: String,
     /// Wohnfläche in Hundertstel m²
     pub area: Option<i64>,
+    /// Komponenten der Einheit, z. B. „Stellplatz 3“, „Einbauküche“
+    pub components: Vec<String>,
     pub history: History,
     pub today: Date,
 }
@@ -55,6 +57,10 @@ impl Contract {
         if !self.location.is_empty() && self.location != self.unit {
             text.push_str(&format!(" ({})", self.location));
         }
+        if !self.components.is_empty() {
+            text.push_str(" mit ");
+            text.push_str(&join_and(&self.components));
+        }
         let address = self.address();
         if !address.is_empty() {
             text.push_str(", ");
@@ -71,6 +77,15 @@ impl Contract {
             .filter(|line| !line.is_empty())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+/// „A“, „A und B“, „A, B und C“
+pub fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} und {last}", rest.join(", ")),
     }
 }
 
@@ -97,7 +112,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     coalesce(p.postal_code, ''), coalesce(p.city, ''),
                     round(u.area * 100)::bigint,
                     to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
-                    to_char(current_date, 'YYYY-MM-DD')
+                    to_char(current_date, 'YYYY-MM-DD'), u.id
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -108,24 +123,21 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
     let Some(row) = row else {
         return Ok(None);
     };
-    let amounts = db
-        .query(
-            "SELECT to_char(valid_from, 'YYYY-MM-DD'), round(base_rent * 100)::bigint,
-                    round(prepayment * 100)::bigint, coalesce(reason, '')
-             FROM rent_check.amounts WHERE contract_id = $1 ORDER BY valid_from",
-            &[&id],
-        )
-        .await?
-        .iter()
-        .filter_map(|row| {
-            Some(Amount {
-                from: Date::parse(row.get(0))?,
-                base: row.get(1),
-                prepayment: row.get(2),
-                reason: row.get(3),
-            })
-        })
-        .collect();
+    let mut amounts = amounts(db, Some(id)).await?;
+    for (contract, from, part) in parts(db, id).await? {
+        if let Some(amount) = amounts
+            .iter_mut()
+            .find(|amount| amount.0 == contract && amount.1.from == from)
+        {
+            amount.1.parts.push(part);
+        }
+    }
+    let terms = terms(db, Some(id)).await?;
+    let unit_id: Option<i32> = row.get(13);
+    let components = match unit_id {
+        Some(unit) => components(db, unit).await?,
+        None => Vec::new(),
+    };
     let date = |index: usize| row.get::<_, Option<&str>>(index).and_then(Date::parse);
     let today = date(12).ok_or_else(|| anyhow::anyhow!("Datum der Datenbank unlesbar"))?;
     Ok(Some(Contract {
@@ -139,13 +151,131 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         postal_code: row.get(7),
         city: row.get(8),
         area: row.get(9),
+        components,
         history: History {
             start: date(10).unwrap_or(today),
             end: date(11),
-            amounts,
+            amounts: amounts.into_iter().map(|(_, amount)| amount).collect(),
+            terms: terms.into_iter().map(|(_, term)| term).collect(),
         },
         today,
     }))
+}
+
+/// Sollmieten eines oder aller Mietverhältnisse, nach Monat aufsteigend
+async fn amounts(
+    db: &impl GenericClient,
+    contract: Option<i32>,
+) -> Result<Vec<(i32, Amount)>, AppError> {
+    Ok(db
+        .query(
+            "SELECT contract_id, to_char(valid_from, 'YYYY-MM-DD'),
+                    round(base_rent * 100)::bigint, round(prepayment * 100)::bigint,
+                    coalesce(reason, '')
+             FROM rent_check.amounts WHERE $1::int IS NULL OR contract_id = $1
+             ORDER BY contract_id, valid_from",
+            &[&contract],
+        )
+        .await?
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row.get(0),
+                Amount {
+                    from: Date::parse(row.get(1))?,
+                    base: row.get(2),
+                    prepayment: row.get(3),
+                    reason: row.get(4),
+                    parts: Vec::new(),
+                },
+            ))
+        })
+        .collect())
+}
+
+/// Vertragsarten (rent_check.terms). Leer, solange rent-check sie noch nicht kennt.
+async fn terms(
+    db: &impl GenericClient,
+    contract: Option<i32>,
+) -> Result<Vec<(i32, Term)>, AppError> {
+    let rows = match db
+        .query(
+            "SELECT contract_id, kind, to_char(valid_from, 'YYYY-MM-DD'),
+                    to_char(valid_until, 'YYYY-MM-DD')
+             FROM rent_check.terms WHERE $1::int IS NULL OR contract_id = $1
+             ORDER BY contract_id, valid_from",
+            &[&contract],
+        )
+        .await
+    {
+        Ok(rows) => rows,
+        Err(error) if is_missing_access(&error) => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row.get(0),
+                Term {
+                    kind: row.get(1),
+                    from: Date::parse(row.get(2))?,
+                    until: row.get::<_, Option<&str>>(3).and_then(Date::parse),
+                },
+            ))
+        })
+        .collect())
+}
+
+/// Aufteilung der Kaltmiete auf Komponenten: (Mietverhältnis, Monat, Teil)
+async fn parts(db: &impl GenericClient, contract: i32) -> Result<Vec<(i32, Date, Part)>, AppError> {
+    let rows = match db
+        .query(
+            "SELECT a.contract_id, to_char(a.valid_from, 'YYYY-MM-DD'), a.part_id,
+                    coalesce(c.name, 'Komponente ' || a.part_id), round(a.rent * 100)::bigint
+             FROM rent_check.amount_parts a
+             LEFT JOIN properties.unit_parts c ON c.id = a.part_id
+             WHERE a.contract_id = $1
+             ORDER BY a.valid_from, c.name",
+            &[&contract],
+        )
+        .await
+    {
+        Ok(rows) => rows,
+        Err(error) if is_missing_access(&error) => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row.get(0),
+                Date::parse(row.get(1))?,
+                Part {
+                    id: row.get(2),
+                    name: row.get(3),
+                    rent: row.get(4),
+                },
+            ))
+        })
+        .collect())
+}
+
+/// Namen der Komponenten einer Einheit (properties.unit_parts)
+async fn components(db: &impl GenericClient, unit: i32) -> Result<Vec<String>, AppError> {
+    match db
+        .query(
+            "SELECT name FROM properties.unit_parts WHERE unit_id = $1
+             ORDER BY array_position(ARRAY['parking', 'garage', 'kitchen', 'furniture',
+                                           'garden', 'other'], kind), name",
+            &[&unit],
+        )
+        .await
+    {
+        Ok(rows) => Ok(rows.iter().map(|row| row.get(0)).collect()),
+        Err(error) if is_missing_access(&error) => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Laufendes oder künftiges Mietverhältnis für die Auswahl auf der Übersicht
@@ -159,8 +289,12 @@ pub struct Active {
     pub since: String,
     /// Nächste hinterlegte Änderung, z. B. "ab 10/2027: 810,00 €"
     pub next: String,
-    pub graduated: bool,
-    pub indexed: bool,
+    /// Vertragsart heute: standard, graduated oder index
+    pub kind: String,
+    /// z. B. „Staffelmiete bis 06/2027“, leer bei standard
+    pub term: String,
+    /// Nächste rechtliche Möglichkeit, wenn keine Änderung vereinbart ist
+    pub possible: String,
 }
 
 impl Active {
@@ -169,39 +303,67 @@ impl Active {
     }
 }
 
+/// Vertragsart im Monat, z. B. „Staffelmiete bis 06/2027“, leer bei einem normalen Mietvertrag.
+/// Ist schon eine andere vereinbart, folgt sie: „normaler Mietvertrag, ab 03/2027 Staffelmiete
+/// bis 02/2030“.
+pub fn term_label(history: &History, month: Date) -> String {
+    let mut label = current_term(history, month);
+    let upcoming = history.terms.iter().find(|term| term.from > month);
+    if let Some(term) = upcoming.filter(|term| term.kind != "standard" || !label.is_empty()) {
+        let kind = match term.kind.as_str() {
+            "graduated" => "Staffelmiete",
+            "index" => "Indexmiete",
+            _ => "normaler Mietvertrag",
+        };
+        if label.is_empty() {
+            label = "normaler Mietvertrag".into();
+        }
+        label.push_str(&format!(", ab {} {kind}", term.from.short_month()));
+        if let Some(end) = history.term_end(term) {
+            label.push_str(&format!(" bis {}", end.short_month()));
+        }
+    }
+    label
+}
+
+fn current_term(history: &History, month: Date) -> String {
+    let kind = history.kind_at(month);
+    let label = match kind {
+        "graduated" => "Staffelmiete",
+        "index" => "Indexmiete",
+        _ => return String::new(),
+    };
+    match history.term_at(month) {
+        Some(term) => match term.until {
+            Some(until) => format!("{label} bis {}", until.short_month()),
+            None if kind == "graduated" => {
+                let last = history
+                    .amounts
+                    .iter()
+                    .rev()
+                    .find(|amount| amount.reason == "graduated")
+                    .map(|amount| amount.from.short_month());
+                match last {
+                    Some(last) => format!("{label} bis zur Stufe {last}"),
+                    None => label.to_owned(),
+                }
+            }
+            None => format!("{label} seit {}", term.from.short_month()),
+        },
+        None => format!("{label} (laut Sollmieten)"),
+    }
+}
+
 pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppError> {
     let rows = match db
         .query(
             "SELECT k.id, k.tenant, coalesce(u.name, k.unit, ''), coalesce(p.name, ''),
-                    coalesce(round(a.base_rent * 100)::bigint, 0),
-                    coalesce(to_char(s.since, 'MM/YYYY'), to_char(k.start_month, 'MM/YYYY')),
-                    coalesce('ab ' || to_char(n.valid_from, 'MM/YYYY') || ': ', ''),
-                    round(n.base_rent * 100)::bigint,
-                    EXISTS (SELECT FROM rent_check.amounts x
-                            WHERE x.contract_id = k.id AND x.reason = 'graduated'),
-                    EXISTS (SELECT FROM rent_check.amounts x
-                            WHERE x.contract_id = k.id AND x.reason = 'index')
+                    to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
+                    to_char(current_date, 'YYYY-MM-DD')
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
-             CROSS JOIN (SELECT date_trunc('month', current_date)::date AS month) m
-             LEFT JOIN LATERAL (
-                 SELECT base_rent FROM rent_check.amounts
-                 WHERE contract_id = k.id AND valid_from <= greatest(m.month, k.start_month)
-                 ORDER BY valid_from DESC LIMIT 1) a ON true
-             LEFT JOIN LATERAL (
-                 SELECT max(c.valid_from) AS since FROM (
-                     SELECT valid_from, base_rent,
-                            lag(base_rent) OVER (ORDER BY valid_from) AS previous
-                     FROM rent_check.amounts
-                     WHERE contract_id = k.id AND valid_from <= greatest(m.month, k.start_month)
-                 ) c WHERE c.previous IS NOT NULL AND c.base_rent <> c.previous) s ON true
-             LEFT JOIN LATERAL (
-                 SELECT valid_from, base_rent FROM rent_check.amounts
-                 WHERE contract_id = k.id AND valid_from > greatest(m.month, k.start_month)
-                   AND base_rent <> coalesce(a.base_rent, -1)
-                 ORDER BY valid_from LIMIT 1) n ON true
-             WHERE (k.end_month IS NULL OR k.end_month >= m.month)
+             WHERE (k.end_month IS NULL OR k.end_month >= date_trunc('month', current_date))
                AND coalesce(u.kind, '') <> 'solar'
              ORDER BY p.name NULLS LAST, u.name NULLS LAST, k.start_month",
             &[],
@@ -212,27 +374,60 @@ pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppE
         Err(error) if is_missing_access(&error) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    Ok(Some(
-        rows.iter()
-            .map(|row| {
-                let next: String = row.get(6);
-                let next_rent: Option<i64> = row.get(7);
-                Active {
-                    id: row.get(0),
-                    tenant: row.get(1),
-                    unit: row.get(2),
-                    property: row.get(3),
-                    base_rent: row.get(4),
-                    since: row.get(5),
-                    next: next_rent.map_or(String::new(), |rent| {
-                        format!("{next}{}", crate::format::euro(rent))
-                    }),
-                    graduated: row.get(8),
-                    indexed: row.get(9),
-                }
+    let mut amounts = amounts(db, None).await?;
+    let mut terms = terms(db, None).await?;
+    let mut list = Vec::new();
+    for row in &rows {
+        let id: i32 = row.get(0);
+        let date = |index: usize| row.get::<_, Option<&str>>(index).and_then(Date::parse);
+        let today = date(6).ok_or_else(|| anyhow::anyhow!("Datum der Datenbank unlesbar"))?;
+        let start = date(4).unwrap_or(today);
+        let take_amounts: Vec<Amount> = amounts
+            .extract_if(.., |(contract, _)| *contract == id)
+            .map(|(_, amount)| amount)
+            .collect();
+        let take_terms: Vec<Term> = terms
+            .extract_if(.., |(contract, _)| *contract == id)
+            .map(|(_, term)| term)
+            .collect();
+        let history = History {
+            start,
+            end: date(5),
+            amounts: take_amounts,
+            terms: take_terms,
+        };
+        // Bei künftigen Mietverhältnissen zählt der erste Monat
+        let month = today.first_of_month().max(start);
+        let base_rent = history.at(month).map_or(0, |amount| amount.base);
+        let since = history.unchanged_since(month.add_months(1));
+        let next = history
+            .next_change(month)
+            .map(|amount| {
+                format!(
+                    "ab {}: {}",
+                    amount.from.short_month(),
+                    crate::format::euro(amount.base)
+                )
             })
-            .collect(),
-    ))
+            .unwrap_or_default();
+        let possible = history
+            .next_possible(today)
+            .map(|possibility| possibility.describe(today))
+            .unwrap_or_default();
+        list.push(Active {
+            id,
+            tenant: row.get(1),
+            unit: row.get(2),
+            property: row.get(3),
+            base_rent,
+            since: since.short_month(),
+            next,
+            kind: history.kind_at(month).to_owned(),
+            term: term_label(&history, month),
+            possible,
+        });
+    }
+    Ok(Some(list))
 }
 
 /// Absender der Schreiben

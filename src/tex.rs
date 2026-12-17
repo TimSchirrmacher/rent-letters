@@ -15,7 +15,7 @@ pub struct Template {
     source: &'static str,
 }
 
-pub const TEMPLATES: [Template; 4] = [
+pub const TEMPLATES: [Template; 6] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -35,6 +35,16 @@ pub const TEMPLATES: [Template; 4] = [
         name: "vergleich.tex",
         description: "Mieterhöhungsverlangen bis zur ortsüblichen Vergleichsmiete (§§ 558 ff. BGB) mit Zustimmungserklärung",
         source: include_str!("../vorlagen/vergleich.tex"),
+    },
+    Template {
+        name: "staffelvereinbarung.tex",
+        description: "Vereinbarung einer Staffelmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557a BGB)",
+        source: include_str!("../vorlagen/staffelvereinbarung.tex"),
+    },
+    Template {
+        name: "indexvereinbarung.tex",
+        description: "Vereinbarung einer Indexmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557b BGB)",
+        source: include_str!("../vorlagen/indexvereinbarung.tex"),
     },
 ];
 
