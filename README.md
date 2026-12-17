@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.4.1 (2026-12-17)
+
+- Navigation: Link zu den Aufgaben
+
 ### 0.4.0 (2026-12-17)
 
 - Staffel-Erinnerungen und Indexanpassungen entstehen automatisch mit einstellbarem Vorlauf (Übersicht, „Automatische Schreiben“); Schreiben speichern, bis wann sie zugestellt sein sollen, und melden Änderungen per NOTIFY rent_letters_changed
