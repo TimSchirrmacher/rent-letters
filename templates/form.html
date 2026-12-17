@@ -72,8 +72,17 @@
       <label><span>Ausgangswert des Index<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der zuletzt veröffentlichte Monatswert des Verbraucherpreisindex für Deutschland. Eine spätere Anpassung rechnet von diesem Monat aus; beim Hinterlegen steht er als Indexmonat an der Sollmiete in der Eingangskontrolle.</span></span></span><input name="index_alt" value="{{ input.index_alt }}" inputmode="decimal"{% if official.is_empty() %} placeholder="z. B. 121,4" required{% else %} placeholder="amtlicher Wert"{% endif %}></label>
       <label>Monat des Ausgangswerts <input type="month" name="index_alt_monat" value="{{ input.index_alt_monat }}" placeholder="JJJJ-MM" required></label>
       {% else if art == "staffel" %}
+      {% if steps.is_empty() %}
       <label>Stufe ab (Monat) <input type="month" name="ab" value="{{ input.ab }}" placeholder="JJJJ-MM" required></label>
       <label>Kaltmiete der Stufe in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
+      {% else %}
+      <label><span>Stufe ab<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Die künftigen Stufen aus der Eingangskontrolle und die letzte Erhöhung. Die Kaltmiete kommt aus der Sollmiete der Stufe. Fehlt eine Stufe, sie zuerst in der Eingangskontrolle eintragen.</span></span></span>
+        <select name="ab" required hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#staffel-computed" hx-target="#staffel-computed" hx-swap="outerHTML">
+          {% if input.ab.is_empty() %}<option value="">bitte wählen</option>{% endif %}
+          {% for o in steps %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
       {% else if art == "index" %}
       <label><span>Basisjahr des Index<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if official.is_empty() %}Werte des Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte). Amtliche Werte erscheinen hier, sobald index-sync sie abgerufen hat.{% else %}Amtliche Werte: {{ official }}. Ein leeres Wertfeld nimmt den amtlichen Wert des Monats. Bisheriger und neuer Wert kommen aus derselben Reihe, auch nach einer Umstellung des Basisjahrs.{% endif %}</span></span></span><input name="index_basis" value="{{ input.index_basis }}" maxlength="4"></label>
       <label><span>Monat des bisherigen Werts<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Indexmonat, auf dem die jetzige Kaltmiete beruht. Vorgeschlagen ist der Indexmonat der Sollmiete in der Eingangskontrolle. Fehlt er dort, bitte bei der Sollmiete nachtragen: bei Vertragsbeginn der Monat aus dem Mietvertrag, sonst der neue Indexmonat der letzten Anpassung.</span></span></span><input type="month" name="index_alt_monat" value="{{ input.index_alt_monat }}" placeholder="JJJJ-MM" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% endif %}></label>
@@ -98,6 +107,11 @@
       <label>… für <input name="zuschlag_text" value="{{ input.zuschlag_text }}" placeholder="z. B. den Stellplatz" maxlength="100"></label>
       {% endif %}
     </div>
+    {% if art == "staffel" && !steps.is_empty() %}
+    <div id="staffel-computed" class="computed-values">
+      <div><span>Neue Kaltmiete</span><b>{% if step_new.is_empty() %}–{% else %}{{ step_new }}{% endif %}</b>{% if !step_old.is_empty() %}<small>bisher {{ step_old }}</small>{% endif %}</div>
+    </div>
+    {% endif %}
     <div id="index-computed">
     {% if art == "index" %}
     <div class="computed-values">

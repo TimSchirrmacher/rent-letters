@@ -405,6 +405,17 @@ struct FormPage {
     index_rows: Vec<IndexRow>,
     /// Berechnete Werte der Indexmiete
     preview: form::IndexPreview,
+    /// Staffel-Erinnerung: Stufen aus der Eingangskontrolle zur Auswahl, leer = von Hand
+    steps: Vec<StepOption>,
+    /// Kaltmiete der gewählten Stufe und davor, leer ohne Auswahl
+    step_new: String,
+    step_old: String,
+}
+
+struct StepOption {
+    value: String,
+    label: String,
+    selected: bool,
 }
 
 /// Zeile der Tabelle mit den Indexwerten
@@ -509,6 +520,27 @@ fn form_page(
         ),
         _ => Vec::new(),
     };
+    let (mut steps, mut step_new, mut step_old) = (Vec::new(), String::new(), String::new());
+    if kind == Kind::Graduated {
+        for (from, base, before) in form::graduated_steps(contract) {
+            let selected = from.iso_month() == input.ab;
+            if selected {
+                (step_new, step_old) = (euro(base), euro(before));
+            }
+            steps.push(StepOption {
+                value: from.iso_month(),
+                label: format!(
+                    "{}: {} ({}{}){}",
+                    from.short_month(),
+                    euro(base),
+                    if base >= before { "+" } else { "−" },
+                    euro((base - before).abs()),
+                    if from <= month { ", zuletzt" } else { "" }
+                ),
+                selected,
+            });
+        }
+    }
     let preview = if kind == Kind::Index {
         form::index_preview(&input, contract)
     } else {
@@ -558,6 +590,9 @@ fn form_page(
             .unwrap_or_default(),
         index_rows,
         preview,
+        steps,
+        step_new,
+        step_old,
         action,
         letter_id,
         sender_ok,

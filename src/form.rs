@@ -262,6 +262,10 @@ impl Input {
                 if let Some(next) = next {
                     input.ab = next.from.iso_month();
                     input.neue_kaltmiete = crate::format::amount_input(next.base);
+                } else if let Some((from, base, _)) = graduated_steps(contract).last() {
+                    // Keine künftige: die letzte Erhöhung
+                    input.ab = from.iso_month();
+                    input.neue_kaltmiete = crate::format::amount_input(*base);
                 }
             }
             Kind::Comparable => {
@@ -714,7 +718,15 @@ fn graduated(
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
-    let new = check.number(&input.neue_kaltmiete, "Neue Kaltmiete", true);
+    // Steht die Stufe in der Eingangskontrolle, gilt deren Kaltmiete
+    let new = match history
+        .amounts
+        .iter()
+        .find(|amount| amount.from == effective)
+    {
+        Some(step) => Some(step.base),
+        None => check.number(&input.neue_kaltmiete, "Neue Kaltmiete", true),
+    };
     if let Some(new) = new {
         if new == old.base {
             check.error("Die neue Kaltmiete ist dieselbe wie bisher.");
@@ -800,6 +812,29 @@ pub struct IndexPreview {
     pub effective: String,
     pub old_base: String,
     pub new_base: String,
+}
+
+/// Stufen zur Auswahl in der Staffel-Erinnerung: alle künftigen Änderungen der Kaltmiete in der
+/// Eingangskontrolle und die letzte bisherige, je (Monat, Kaltmiete, Kaltmiete davor)
+pub fn graduated_steps(contract: &Contract) -> Vec<(Date, i64, i64)> {
+    let month = contract.today.first_of_month();
+    let mut changes = Vec::new();
+    let mut previous: Option<i64> = None;
+    for amount in &contract.history.amounts {
+        if let Some(before) = previous
+            && before != amount.base
+        {
+            changes.push((amount.from, amount.base, before));
+        }
+        previous = Some(amount.base);
+    }
+    let last_past = changes.iter().rposition(|change| change.0 <= month);
+    changes
+        .into_iter()
+        .enumerate()
+        .filter(|(index, change)| change.0 > month || Some(*index) == last_past)
+        .map(|(_, change)| change)
+        .collect()
 }
 
 /// Indexwert mit einer Nachkommastelle wie veröffentlicht, z. B. „130,0“
@@ -1694,6 +1729,24 @@ mod tests {
             (draft.old_base, draft.new_base, draft.prepayment),
             (68_000, 72_000, 20_000)
         );
+    }
+
+    #[test]
+    fn graduated_offers_future_and_last_steps() {
+        let steps: Vec<(String, i64, i64)> = graduated_steps(&sample::contract())
+            .into_iter()
+            .map(|(from, base, before)| (from.iso_month(), base, before))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                ("2023-06".to_owned(), 68_000, 65_000),
+                ("2027-06".to_owned(), 72_000, 68_000)
+            ]
+        );
+        // Die Kaltmiete der hinterlegten Stufe gilt, nicht die eingetragene
+        let outcome = run(Kind::Graduated, |input| input.neue_kaltmiete = "999".into());
+        assert_eq!(outcome.draft.unwrap().new_base, 72_000);
     }
 
     #[test]
