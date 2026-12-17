@@ -57,7 +57,18 @@
 </form>
 
 {% if linked %}
+<div id="neu-block">
 <h2>Neues Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Wählbar ist nur, was zur Vertragsart passt, der Rest ist ausgegraut: bei einer Staffelmiete die Erinnerung an die nächste Stufe, bei einer Indexmiete die Anpassung, sonst die Vergleichsmiete oder eine Vereinbarung, die den normalen Mietvertrag in eine Staffel- oder Indexmiete überführt.</span><span>Die Vertragsart steht beim Mietverhältnis in der Eingangskontrolle. Ohne Eintrag gilt sie als normaler Mietvertrag, es sei denn, die Sollmieten sind als Staffel oder Index vermerkt.</span><span>„Nächste Möglichkeit“: frühester Zugang des Schreibens und frühester Monat der neuen Miete, wenn keine Änderung mehr vereinbart ist. Erhöhungen nach Modernisierung zählen dabei nicht.</span></span></span></h2>
+{% if properties.len() > 1 %}
+<form class="subbar" method="get" action="/objekte/schreiben/">
+  <label class="inline">Objekt
+    <select name="objekt" hx-get="/objekte/schreiben/" hx-trigger="change" hx-select="#neu-block" hx-target="#neu-block" hx-swap="outerHTML" hx-push-url="true">
+      <option value="">alle Objekte</option>
+      {% for (name, selected) in properties %}<option value="{{ name }}"{% if *selected %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+</form>
+{% endif %}
 <div class="table-wrap">
 <table>
   <thead><tr><th>Objekt</th><th>Einheit</th><th>Mieter</th><th class="num">Kaltmiete</th><th class="hide-sm">Unverändert seit</th><th>Vertragsart und nächste Möglichkeit</th><th>Schreiben</th></tr></thead>
@@ -86,6 +97,7 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 </div>
 {% endif %}
 {% endblock %}

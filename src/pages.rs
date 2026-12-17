@@ -78,6 +78,8 @@ fn redirect_with(path: &str, notice: &str) -> Response {
 struct NoticeQuery {
     hinweis: String,
     vertrag: Option<i32>,
+    /// Neues Schreiben: nur Mietverhältnisse dieses Objekts, leer = alle
+    objekt: String,
     /// Absender: zurück zu dieser Seite nach dem Speichern
     zurueck: String,
 }
@@ -135,6 +137,8 @@ struct OverviewPage {
     filter: Option<i32>,
     /// Gefiltertes Mietverhältnis, z. B. „Anna Muster · WE 1 · Musterstraße 1“
     filter_label: String,
+    /// Objekte zur Auswahl über „Neues Schreiben“: Name und ob gewählt
+    properties: Vec<(String, bool)>,
     automation: crate::auto::Settings,
 }
 
@@ -251,6 +255,19 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
             )
         })
         .unwrap_or_default();
+    let mut properties: Vec<(String, bool)> = Vec::new();
+    for c in contracts.iter().flatten() {
+        if !c.property.is_empty() && !properties.iter().any(|(name, _)| *name == c.property) {
+            properties.push((c.property.clone(), c.property == query.objekt));
+        }
+    }
+    properties.sort();
+    let contracts = contracts.map(|mut contracts| {
+        if properties.iter().any(|(_, selected)| *selected) {
+            contracts.retain(|c| c.property == query.objekt);
+        }
+        contracts
+    });
     render(&OverviewPage {
         nav: "objekte",
         errors: if linked {
@@ -285,6 +302,7 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
         sender_ok: sender.is_complete(),
         filter: query.vertrag,
         filter_label,
+        properties,
         automation: crate::auto::settings(&**db).await?,
     })
 }

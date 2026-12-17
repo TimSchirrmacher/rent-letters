@@ -555,3 +555,6 @@ table.composition td.part { padding-left: 14px; color: var(--muted); }
     gap: 10px 16px;
     padding: 12px 16px;
 }
+
+/* Beschriftung links neben der Auswahl */
+label.inline { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
