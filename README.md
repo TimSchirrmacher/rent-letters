@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.13.0 (2026-12-17)
+
+- Schreiben: nur zur Vertragsart passende Arten wählbar, Rest ausgegraut
+
 ### 0.12.4 (2026-12-17)
 
 - Header: Schriftzug Immobilien entfernt
