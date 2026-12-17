@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.14.1 (2026-12-17)
+
+- Staffel-Erinnerung: kein Hinterlegen in der Eingangskontrolle
+
 ### 0.14.0 (2026-12-17)
 
 - Staffel- und Indexvereinbarung: Zusammensetzung der Miete mit Vorauszahlung und Gesamtmiete
