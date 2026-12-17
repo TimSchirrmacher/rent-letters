@@ -14,6 +14,8 @@ pub struct Amount {
     /// Teile der Kaltmiete für Komponenten der Einheit (Stellplatz, Küche, …), der Rest gehört
     /// zur Wohnung selbst
     pub parts: Vec<Part>,
+    /// Indexmiete: Monat des Verbraucherpreisindex, auf dem die Kaltmiete beruht
+    pub index_month: Option<Date>,
 }
 
 impl Amount {
@@ -81,6 +83,15 @@ impl History {
             previous = Some(amount.base);
         }
         since
+    }
+
+    /// Bezug einer Indexmiete: Indexmonat der letzten Sollmiete, bei der einer eingetragen ist,
+    /// dazu der Monat dieser Sollmiete
+    pub fn index_reference(&self) -> Option<(Date, Date)> {
+        self.amounts
+            .iter()
+            .rev()
+            .find_map(|amount| Some((amount.from, amount.index_month?)))
     }
 
     pub fn has_reason(&self, reason: &str) -> bool {
@@ -355,6 +366,7 @@ mod tests {
             prepayment,
             reason: reason.into(),
             parts: Vec::new(),
+            index_month: None,
         }
     }
 

@@ -11,6 +11,7 @@ mod pages;
 mod session;
 mod store;
 mod tex;
+mod vpi;
 mod web;
 
 use std::process::ExitCode;

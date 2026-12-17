@@ -7,6 +7,7 @@ use tokio_postgres::{GenericClient, error::SqlState};
 use crate::{
     date::Date,
     legal::{Amount, History, Part, Term},
+    vpi::{self, Vpi},
     web::AppError,
 };
 
@@ -26,6 +27,8 @@ pub struct Contract {
     pub components: Vec<String>,
     pub history: History,
     pub today: Date,
+    /// Amtlicher Verbraucherpreisindex, `None` ohne index-sync
+    pub vpi: Option<Vpi>,
 }
 
 impl Contract {
@@ -159,6 +162,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
             terms: terms.into_iter().map(|(_, term)| term).collect(),
         },
         today,
+        vpi: vpi::load(db).await?,
     }))
 }
 
@@ -169,10 +173,11 @@ async fn amounts(
 ) -> Result<Vec<(i32, Amount)>, AppError> {
     Ok(db
         .query(
+            // Den Indexmonat gibt es erst ab rent-check 0.11, über JSON auch ohne die Spalte
             "SELECT contract_id, to_char(valid_from, 'YYYY-MM-DD'),
                     round(base_rent * 100)::bigint, round(prepayment * 100)::bigint,
-                    coalesce(reason, '')
-             FROM rent_check.amounts WHERE $1::int IS NULL OR contract_id = $1
+                    coalesce(reason, ''), to_jsonb(a) ->> 'index_month'
+             FROM rent_check.amounts a WHERE $1::int IS NULL OR contract_id = $1
              ORDER BY contract_id, valid_from",
             &[&contract],
         )
@@ -187,6 +192,7 @@ async fn amounts(
                     prepayment: row.get(3),
                     reason: row.get(4),
                     parts: Vec::new(),
+                    index_month: row.get::<_, Option<&str>>(5).and_then(Date::parse),
                 },
             ))
         })

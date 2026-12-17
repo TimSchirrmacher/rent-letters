@@ -8,6 +8,7 @@ use crate::{
     date::Date,
     format::{euro, parse_amount},
     legal::{self, History},
+    vpi::Vpi,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -278,8 +279,33 @@ impl Input {
             }
             Kind::IndexAgreement => {
                 input.ab = month.add_months(1).iso_month();
+                // Ausgangswert: der zuletzt veröffentlichte Monat
+                if let Some(vpi) = &contract.vpi
+                    && let Some((latest, value)) = vpi.latest()
+                {
+                    input.index_basis = vpi.base_year.to_string();
+                    input.index_alt_monat = latest.iso_month();
+                    input.index_alt = crate::format::decimal(value);
+                }
             }
-            Kind::Index => {}
+            Kind::Index => {
+                // Bezug: der Indexmonat der Sollmiete in der Eingangskontrolle, sonst der aus
+                // dem letzten Schreiben. Die Werte kommen aus der amtlichen Reihe.
+                if let Some((_, reference)) = contract.history.index_reference() {
+                    input.index_alt_monat = reference.iso_month();
+                }
+                if let Some(vpi) = &contract.vpi {
+                    input.index_basis = vpi.base_year.to_string();
+                    input.index_alt = Date::parse_month(&input.index_alt_monat)
+                        .and_then(|reference| vpi.get(reference))
+                        .map(crate::format::decimal)
+                        .unwrap_or_default();
+                    if let Some((latest, value)) = vpi.latest() {
+                        input.index_neu_monat = latest.iso_month();
+                        input.index_neu = crate::format::decimal(value);
+                    }
+                }
+            }
         }
         input
     }
@@ -709,6 +735,67 @@ fn graduated(
     )
 }
 
+/// Indexwert eines Monats: der eingetragene oder, wenn das Feld leer ist, der amtliche. Weicht
+/// ein eingetragener Wert vom amtlichen ab, gibt es einen Hinweis.
+fn official(
+    check: &mut Check,
+    vpi: Option<&Vpi>,
+    text: &str,
+    month: Option<Date>,
+    label: &str,
+) -> Option<i64> {
+    let published = vpi.zip(month).and_then(|(vpi, month)| vpi.get(month));
+    if text.trim().is_empty()
+        && let Some(value) = published
+    {
+        return Some(value);
+    }
+    if text.trim().is_empty()
+        && let (Some(vpi), Some(month)) = (vpi, month)
+    {
+        let latest = vpi
+            .latest()
+            .map(|(latest, _)| format!(" Zuletzt veröffentlicht ist {}.", latest.short_month()))
+            .unwrap_or_default();
+        check.error(format!(
+            "{label}: Für {} gibt es keinen amtlichen Wert (Basis {} = 100).{latest} Bitte den Wert eintragen.",
+            month.short_month(),
+            vpi.base_year
+        ));
+        return None;
+    }
+    let value = check.number(text, label, true)?;
+    if let (Some(published), Some(month), Some(vpi)) = (published, month, vpi)
+        && published != value
+    {
+        check.warn(format!(
+            "{label}: Der amtliche Wert für {} ist {} (Basis {} = 100), eingetragen ist {}.",
+            month.short_month(),
+            crate::format::decimal(published),
+            vpi.base_year,
+            crate::format::decimal(value)
+        ));
+    }
+    Some(value)
+}
+
+/// Basisjahr des Index: das eingetragene, sonst das der amtlichen Reihe, sonst 2020
+fn basis(check: &mut Check, vpi: Option<&Vpi>, text: &str) -> String {
+    let official = vpi.map(|vpi| vpi.base_year.to_string());
+    match (text.trim(), official) {
+        ("", Some(official)) => official,
+        ("", None) => "2020".into(),
+        (text, Some(official)) if text != official => {
+            check.warn(format!(
+                "Die amtlichen Werte haben das Basisjahr {official}, eingetragen ist {text}. \
+                 Bisheriger und neuer Wert müssen aus derselben Reihe stammen."
+            ));
+            text.into()
+        }
+        (text, _) => text.into(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn index(
     check: &mut Check,
@@ -720,18 +807,31 @@ fn index(
     date: Date,
     context: &mut Value,
 ) -> (Option<i64>, String) {
-    let old_index = check.number(&input.index_alt, "Indexwert bisher", true);
+    let vpi = contract.vpi.as_ref();
     let old_month = check.month(
         &input.index_alt_monat,
         "Monat des bisherigen Indexwerts",
         true,
     );
-    let new_index = check.number(&input.index_neu, "Indexwert neu", true);
+    let old_index = official(check, vpi, &input.index_alt, old_month, "Indexwert bisher");
     let new_month = check.month(&input.index_neu_monat, "Monat des neuen Indexwerts", true);
-    let basis = input.index_basis.trim();
-    let basis = if basis.is_empty() { "2020" } else { basis };
+    let new_index = official(check, vpi, &input.index_neu, new_month, "Indexwert neu");
+    let basis = basis(check, vpi, &input.index_basis);
 
     let history = &contract.history;
+    match (history.index_reference(), old_month) {
+        (Some((from, reference)), Some(month)) if reference != month => check.warn(format!(
+            "Laut Eingangskontrolle beruht die Kaltmiete seit {} auf dem Index von {}, eingetragen ist {}.",
+            from.short_month(),
+            reference.short_month(),
+            month.short_month()
+        )),
+        (None, Some(month)) => check.warn(format!(
+            "In der Eingangskontrolle ist kein Indexmonat hinterlegt. Bitte prüfen, ob die Kaltmiete auf dem Index von {} beruht, und ihn dort bei der Sollmiete eintragen.",
+            month.short_month()
+        )),
+        _ => {}
+    }
     match (history.kind_at(effective), history.terms.is_empty()) {
         ("index", _) => {}
         ("graduated", true) => check.warn(
@@ -1197,10 +1297,16 @@ fn index_agreement(
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
-    let value = check.number(&input.index_alt, "Ausgangswert des Index", true);
+    let vpi = contract.vpi.as_ref();
     let month = check.month(&input.index_alt_monat, "Monat des Ausgangswerts", true);
-    let basis = input.index_basis.trim();
-    let basis = if basis.is_empty() { "2020" } else { basis };
+    let value = official(
+        check,
+        vpi,
+        &input.index_alt,
+        month,
+        "Ausgangswert des Index",
+    );
+    let basis = basis(check, vpi, &input.index_basis);
     match history.kind_at(effective) {
         "index" => check.warn(format!(
             "Für {} ist schon eine Indexmiete hinterlegt.",
@@ -1260,6 +1366,8 @@ pub struct NewAmount {
     pub prepayment: i64,
     /// Aufteilung auf Komponenten (Komponente, Cent). Leer: die vorhandene bleibt.
     pub parts: Vec<(i32, i64)>,
+    /// Indexmiete: Monat des Index, auf dem die neue Kaltmiete beruht
+    pub index_month: Option<Date>,
 }
 
 /// Vertragsart für die Eingangskontrolle
@@ -1277,6 +1385,9 @@ pub struct Entries {
     pub note: String,
     pub amounts: Vec<NewAmount>,
     pub term: Option<NewTerm>,
+    /// Indexvereinbarung: Monat des Ausgangswerts, gilt für die Sollmiete zu Beginn der
+    /// Vereinbarung (term.from)
+    pub index_base: Option<Date>,
 }
 
 impl Entries {
@@ -1314,6 +1425,7 @@ impl Draft {
             note: self.note.clone(),
             amounts: Vec::new(),
             term: None,
+            index_base: None,
         };
         match kind {
             Kind::GraduatedAgreement => {
@@ -1323,6 +1435,7 @@ impl Draft {
                         base,
                         prepayment: prepayment(from),
                         parts: carried_parts(history, from, base, false),
+                        index_month: None,
                     });
                 }
                 entries.term = Some(NewTerm {
@@ -1339,6 +1452,7 @@ impl Draft {
                     until: None,
                     agreed_on: self.date,
                 });
+                entries.index_base = Date::parse_month(&input.index_alt_monat);
             }
             Kind::Graduated | Kind::Index | Kind::Comparable => {
                 entries.amounts.push(NewAmount {
@@ -1351,6 +1465,11 @@ impl Draft {
                         self.new_base,
                         kind == Kind::Index,
                     ),
+                    index_month: if kind == Kind::Index {
+                        Date::parse_month(&input.index_neu_monat)
+                    } else {
+                        None
+                    },
                 });
             }
         }
@@ -1414,6 +1533,7 @@ pub mod sample {
             prepayment,
             reason: reason.into(),
             parts: Vec::new(),
+            index_month: None,
         };
         Contract {
             id: 1,
@@ -1439,6 +1559,7 @@ pub mod sample {
                 terms: Vec::new(),
             },
             today: d("2026-12-16"),
+            vpi: None,
         }
     }
 
@@ -1532,6 +1653,61 @@ mod tests {
         assert!(outcome.errors[0].contains("frühestens ab 01.02.2027"));
         let outcome = run(Kind::Index, |input| input.index_neu = "117,0".into());
         assert!(outcome.errors[0].contains("nicht gestiegen"));
+    }
+
+    #[test]
+    fn index_uses_reference_and_official_values() {
+        let mut contract = sample::contract();
+        contract.vpi = Some(crate::vpi::sample::vpi());
+        contract.history.amounts[1].index_month = Date::parse_month("2023-03");
+        let prefilled = Input::prefill(Kind::Index, &contract, None, None);
+        assert_eq!(prefilled.index_basis, "2020");
+        assert_eq!(
+            (
+                prefilled.index_alt_monat.as_str(),
+                prefilled.index_alt.as_str()
+            ),
+            ("2023-03", "117,4")
+        );
+        assert_eq!(
+            (
+                prefilled.index_neu_monat.as_str(),
+                prefilled.index_neu.as_str()
+            ),
+            ("2026-11", "123,6")
+        );
+
+        let check = |change: &dyn Fn(&mut Input)| {
+            let mut input = sample::input(Kind::Index);
+            input.index_alt = String::new();
+            input.index_neu = String::new();
+            change(&mut input);
+            evaluate(Kind::Index, &input, &contract, &sample::sender())
+        };
+        // Leere Felder: die amtlichen Werte, 680 × 123,6 / 117,4 = 715,91
+        let outcome = check(&|_| {});
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let about_index =
+            |warnings: &[String], text: &str| warnings.iter().any(|warning| warning.contains(text));
+        assert!(
+            !about_index(&outcome.warnings, "Index"),
+            "{:?}",
+            outcome.warnings
+        );
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.new_base, 71_591);
+        let input = sample::input(Kind::Index);
+        let entries = draft.entries(Kind::Index, &input, &contract.history);
+        assert_eq!(entries.amounts[0].index_month, Date::parse_month("2026-11"));
+
+        let outcome = check(&|input| input.index_alt = "117,0".into());
+        assert!(about_index(
+            &outcome.warnings,
+            "amtliche Wert für 03/2023 ist 117,4"
+        ));
+        let outcome = check(&|input| input.index_alt_monat = "2024-01".into());
+        assert!(outcome.errors[0].contains("keinen amtlichen Wert"));
+        assert!(about_index(&outcome.warnings, "auf dem Index von 03/2023"));
     }
 
     #[test]

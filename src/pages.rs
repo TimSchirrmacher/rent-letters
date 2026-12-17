@@ -325,6 +325,8 @@ struct FormPage {
     sender_ok: bool,
     /// Adresse dieser Seite für den Link zum Absender, kodiert
     back: String,
+    /// Amtliche Indexwerte, z. B. „VPI 2020 = 100, zuletzt 11/2026: 124,3“, leer ohne index-sync
+    official: String,
 }
 
 fn form_page(
@@ -379,6 +381,11 @@ fn form_page(
             .unwrap_or_default(),
         input,
         back: encode(&action),
+        official: contract
+            .vpi
+            .as_ref()
+            .map(crate::vpi::Vpi::describe)
+            .unwrap_or_default(),
         action,
         letter_id,
         sender_ok,
@@ -687,6 +694,34 @@ async fn write_entries(
             .await?;
         }
     }
+    // Indexmonat: Die Spalte gibt es erst ab rent-check 0.11. Fehlt sie, bleibt er weg, statt
+    // dass das Hinterlegen scheitert.
+    let index_months: Vec<(Date, Date)> = entries
+        .amounts
+        .iter()
+        .filter_map(|amount| Some((amount.from, amount.index_month?)))
+        .collect();
+    if (!index_months.is_empty() || entries.index_base.is_some()) && has_index_month(db).await? {
+        for (from, month) in &index_months {
+            db.execute(
+                "UPDATE rent_check.amounts SET index_month = $3::text::date
+                 WHERE contract_id = $1 AND valid_from = $2::text::date",
+                &[&contract_id, &from.iso(), &month.iso()],
+            )
+            .await?;
+        }
+        // Indexvereinbarung: die Sollmiete, die zu Beginn gilt, beruht auf dem Ausgangswert
+        if let (Some(month), Some(term)) = (entries.index_base, &entries.term) {
+            db.execute(
+                "UPDATE rent_check.amounts SET index_month = $3::text::date
+                 WHERE contract_id = $1
+                   AND valid_from = (SELECT max(valid_from) FROM rent_check.amounts
+                                     WHERE contract_id = $1 AND valid_from <= $2::text::date)",
+                &[&contract_id, &term.from.iso(), &month.iso()],
+            )
+            .await?;
+        }
+    }
     if let Some(term) = &entries.term {
         db.execute(
             "INSERT INTO rent_check.terms AS t
@@ -708,6 +743,19 @@ async fn write_entries(
         .await?;
     }
     Ok(())
+}
+
+/// Gibt es die Spalte rent_check.amounts.index_month schon?
+async fn has_index_month(db: &impl GenericClient) -> Result<bool, tokio_postgres::Error> {
+    Ok(db
+        .query_one(
+            "SELECT EXISTS (SELECT FROM pg_attribute
+                            WHERE attrelid = to_regclass('rent_check.amounts')
+                              AND attname = 'index_month' AND NOT attisdropped)",
+            &[],
+        )
+        .await?
+        .get(0))
 }
 
 // Ein Schreiben
