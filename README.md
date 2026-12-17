@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.5.0 (2026-12-17)
+
+- Formular Indexmiete und Indexvereinbarung: Tabelle der relevanten Indexwerte (letzte 13 Monate, bisheriger und neuer Monat, Änderung zum bisherigen Wert)
+
 ### 0.4.3 (2026-12-17)
 
 - Navigation: Auswertung, Regeln und Kategorien als Untermenü unter Umsätze
