@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.4.0 (2026-12-17)
+
+- Staffel-Erinnerungen und Indexanpassungen entstehen automatisch mit einstellbarem Vorlauf (Übersicht, „Automatische Schreiben“); Schreiben speichern, bis wann sie zugestellt sein sollen, und melden Änderungen per NOTIFY rent_letters_changed
+
 ### 0.3.3 (2026-12-17)
 
 - Bei laufender Staffelmiete heißt das Schreiben Staffel-Erinnerung, das Formular spricht von der bereits vereinbarten Stufe, der Betreff von einer Erinnerung
