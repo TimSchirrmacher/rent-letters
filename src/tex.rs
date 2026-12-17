@@ -17,7 +17,7 @@ pub struct Template {
     source: &'static str,
 }
 
-pub const TEMPLATES: [Template; 12] = [
+pub const TEMPLATES: [Template; 14] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -49,6 +49,11 @@ pub const TEMPLATES: [Template; 12] = [
         source: include_str!("../vorlagen/indexvereinbarung.tex"),
     },
     Template {
+        name: "modernisierung.tex",
+        description: "Mieterhöhung nach Modernisierung mit Berechnung der Kosten (§§ 559 bis 559b BGB)",
+        source: include_str!("../vorlagen/modernisierung.tex"),
+    },
+    Template {
         name: "rahmen.en.tex",
         description: "Englisch: Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
         source: include_str!("../vorlagen/rahmen.en.tex"),
@@ -77,6 +82,11 @@ pub const TEMPLATES: [Template; 12] = [
         name: "indexvereinbarung.en.tex",
         description: "Englisch: Vereinbarung einer Indexmiete als Nachtrag zum Mietvertrag, mit Anschreiben (§ 557b BGB)",
         source: include_str!("../vorlagen/indexvereinbarung.en.tex"),
+    },
+    Template {
+        name: "modernisierung.en.tex",
+        description: "Englisch: Mieterhöhung nach Modernisierung mit Berechnung der Kosten (§§ 559 bis 559b BGB)",
+        source: include_str!("../vorlagen/modernisierung.en.tex"),
     },
 ];
 

@@ -839,7 +839,7 @@ async fn submit(
 /// bei einer Staffel ein Monat vor der Stufe, bei Vereinbarungen keine Frist
 fn send_by(kind: Kind, input: &Input, effective: Date) -> Option<Date> {
     match kind {
-        Kind::Index | Kind::Comparable => Date::parse(&input.zugang),
+        Kind::Index | Kind::Comparable | Kind::Modernization => Date::parse(&input.zugang),
         Kind::Graduated => Some(effective.add_months(-1)),
         Kind::GraduatedAgreement | Kind::IndexAgreement => None,
     }

@@ -1,0 +1,68 @@
+<% extends "rahmen.tex" %>
+<# Mieterhöhung nach Modernisierung (§§ 559 bis 559b BGB). Pflicht: Textform, die Erhöhung
+   wird auf Grund der entstandenen Kosten berechnet und entsprechend den Voraussetzungen der
+   §§ 559 und 559a BGB erläutert. Geschuldet ab Beginn des dritten Monats nach Zugang, sechs
+   Monate später ohne ordnungsgemäße Ankündigung (§ 555c BGB) oder wenn die Erhöhung die
+   angekündigte um mehr als 10 % übersteigt. #>
+<% block betreff %>Mieterhöhung nach Modernisierung (§~559 BGB)<% endblock %>
+<% block inhalt %>
+<< "wir haben" if absender.mehrere else "ich habe" >><% if modernisierung.abschluss %> bis zum << modernisierung.abschluss|datum >><% endif %> folgende Modernisierungsmaßnahmen abgeschlossen<% if vertrag_vom %>, die auch Ihre Wohnung aus dem Mietvertrag vom << vertrag_vom|datum >> betreffen<% endif %>:
+\begin{itemize}
+<% for massnahme in modernisierung.massnahmen %>
+\item << massnahme >>
+<% endfor %>
+\end{itemize}
+Nach §~559 BGB kann die jährliche Miete um 8~\% der für die Wohnung aufgewendeten Kosten erhöht werden. Kosten, die für ohnehin fällige Erhaltungsmaßnahmen angefallen wären, und Zuschüsse oder andere Drittmittel (§~559a BGB) sind dabei abgezogen. Die Erhöhung berechnet sich so:
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Kosten der Maßnahmen & << modernisierung.kosten|euro >> \\
+<% if modernisierung.instandhaltung %>
+abzüglich Erhaltungsanteil (§~559 Abs.~2 BGB) & $-$\,<< modernisierung.instandhaltung|euro >> \\
+<% endif %>
+<% if modernisierung.drittmittel %>
+abzüglich Drittmittel (§~559a BGB) & $-$\,<< modernisierung.drittmittel|euro >> \\
+<% endif %>
+\midrule
+umlagefähige Kosten & << modernisierung.umlagefaehig|euro >> \\
+<% if modernisierung.flaeche_gesamt %>
+Anteil Ihrer Wohnung: << modernisierung.flaeche|zahl >>~m² von << modernisierung.flaeche_gesamt|zahl >>~m² & << modernisierung.anteil|euro >> \\
+<% endif %>
+davon 8~\% im Jahr & << modernisierung.jaehrlich|euro >> \\
+im Monat & << modernisierung.monatlich|euro >> \\
+<% if modernisierung.gekappt %>
+höchstens nach der Kappungsgrenze & << (modernisierung.kappung - modernisierung.bisher_umgelegt)|euro >> \\
+<% endif %>
+\midrule
+Erhöhung im Monat & \textbf{<< miete.erhoehung|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+<% if modernisierung.gekappt %>Nach §~559 Abs.~3a BGB darf die Miete nach Modernisierungen innerhalb von sechs Jahren um höchstens << modernisierung.kappung_qm|euro >> je Quadratmeter Wohnfläche im Monat steigen, für Ihre Wohnung also um << modernisierung.kappung|euro >><% if modernisierung.bisher_umgelegt %>; davon sind << modernisierung.bisher_umgelegt|euro >> schon ausgeschöpft<% endif %>. Die Erhöhung ist deshalb auf diesen Betrag begrenzt. <% endif %><% if modernisierung.flaeche_gesamt %>Die Kosten sind nach der Wohnfläche auf die betroffenen Wohnungen verteilt (§~559 Abs.~3 BGB). <% endif %>Belege zu den Kosten können Sie nach Absprache gern einsehen.
+
+Die erhöhte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen (§~559b Abs.~2 BGB). Ihre monatliche Miete beträgt dann:
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & bisher & ab << ab|datum >> \\
+\midrule
+Nettokaltmiete & << miete.alt|euro >> & << miete.neu|euro >> \\
+<% for teil in miete.teile %>
+\quad davon << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
+<% endfor %>
+<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
+Vorauszahlung auf die Betriebskosten & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
+<% endif %>
+\midrule
+Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Bitte überweisen Sie ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und passen Sie einen Dauerauftrag rechtzeitig an.
+
+Nach §~561 BGB können Sie das Mietverhältnis wegen dieser Erhöhung bis zum Ablauf des zweiten Monats nach Zugang dieses Schreibens außerordentlich zum Ablauf des übernächsten Monats kündigen; die Erhöhung tritt dann nicht ein.
+<% endblock %>

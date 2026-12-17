@@ -298,6 +298,14 @@ pub fn comparable_effective(receipt: Date) -> Date {
     receipt.first_of_month().add_months(3)
 }
 
+/// Modernisierung: geschuldet ab Beginn des dritten Monats nach Zugang der Erklärung, sechs
+/// Monate später ohne ordnungsgemäße Ankündigung (§ 559b Abs. 2 BGB)
+pub fn modernization_effective(receipt: Date, delayed: bool) -> Date {
+    receipt
+        .first_of_month()
+        .add_months(if delayed { 9 } else { 3 })
+}
+
 /// Zustimmungsfrist: bis zum Ablauf des zweiten Kalendermonats nach Zugang (§ 558b Abs. 2 BGB)
 pub fn consent_deadline(receipt: Date) -> Date {
     receipt.first_of_month().add_months(2).last_of_month()

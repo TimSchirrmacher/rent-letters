@@ -23,13 +23,16 @@ pub enum Kind {
     GraduatedAgreement,
     /// Vereinbarung einer Indexmiete
     IndexAgreement,
+    /// Mieterhöhung nach Modernisierung (§§ 559, 559b BGB)
+    Modernization,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Graduated,
         Kind::Index,
         Kind::Comparable,
+        Kind::Modernization,
         Kind::GraduatedAgreement,
         Kind::IndexAgreement,
     ];
@@ -51,6 +54,7 @@ impl Kind {
             Self::Comparable => "vergleich",
             Self::GraduatedAgreement => "staffelvereinbarung",
             Self::IndexAgreement => "indexvereinbarung",
+            Self::Modernization => "modernisierung",
         }
     }
 
@@ -62,6 +66,7 @@ impl Kind {
             Self::Comparable => "comparable",
             Self::GraduatedAgreement => "graduated_agreement",
             Self::IndexAgreement => "index_agreement",
+            Self::Modernization => "modernization",
         }
     }
 
@@ -71,6 +76,7 @@ impl Kind {
             Self::Graduated | Self::GraduatedAgreement => "graduated",
             Self::Index | Self::IndexAgreement => "index",
             Self::Comparable => "comparable",
+            Self::Modernization => "modernization",
         }
     }
 
@@ -79,11 +85,16 @@ impl Kind {
     /// Vergleichsmiete und die Vereinbarungen einer Staffel- oder Indexmiete
     pub fn allowed(self, term_kind: &str) -> bool {
         match term_kind {
+            // Während einer Staffelmiete ist auch die Modernisierungsumlage ausgeschlossen
+            // (§ 557a Abs. 2 BGB), bei einer Indexmiete nur in engen Grenzen möglich
             "graduated" => self == Self::Graduated,
-            "index" => self == Self::Index,
+            "index" => matches!(self, Self::Index | Self::Modernization),
             _ => matches!(
                 self,
-                Self::Comparable | Self::GraduatedAgreement | Self::IndexAgreement
+                Self::Comparable
+                    | Self::Modernization
+                    | Self::GraduatedAgreement
+                    | Self::IndexAgreement
             ),
         }
     }
@@ -103,6 +114,7 @@ impl Kind {
             Self::Comparable => "Vergleichsmiete",
             Self::GraduatedAgreement => "Staffelvereinbarung",
             Self::IndexAgreement => "Indexvereinbarung",
+            Self::Modernization => "Modernisierung",
         }
     }
 
@@ -122,6 +134,7 @@ impl Kind {
             Self::Comparable => "vergleich.tex",
             Self::GraduatedAgreement => "staffelvereinbarung.tex",
             Self::IndexAgreement => "indexvereinbarung.tex",
+            Self::Modernization => "modernisierung.tex",
         }
     }
 
@@ -132,7 +145,7 @@ impl Kind {
 
     /// Die Fristen hängen am Zugang beim Mieter
     pub fn needs_receipt(self) -> bool {
-        matches!(self, Self::Index | Self::Comparable)
+        matches!(self, Self::Index | Self::Comparable | Self::Modernization)
     }
 }
 
@@ -194,6 +207,25 @@ pub struct Input {
     pub datenbank: String,
     pub auskunft_vom: String,
     pub qualifizierter_mietspiegel: String,
+    // Modernisierung
+    /// Durchgeführte Maßnahmen, eine je Zeile
+    pub mod_massnahmen: String,
+    /// Abschluss der Maßnahmen, Datum
+    pub mod_abschluss: String,
+    /// Aufgewendete Kosten insgesamt
+    pub mod_kosten: String,
+    /// Davon Kosten, die für Erhaltungsmaßnahmen erforderlich gewesen wären
+    pub mod_instandhaltung: String,
+    /// Kürzungsbeträge aus Drittmitteln wie Zuschüssen oder zinsverbilligten Darlehen
+    pub mod_drittmittel: String,
+    /// Wohnfläche aller Wohnungen, auf die sich die Kosten verteilen; leer = nur diese Wohnung
+    pub mod_flaeche_gesamt: String,
+    /// "ja", wenn die Modernisierung nach § 555c BGB angekündigt wurde
+    pub mod_angekuendigt: String,
+    /// Angekündigte Erhöhung je Monat, optional
+    pub mod_angekuendigt_betrag: String,
+    /// Gewünschte Erhöhung je Monat, leer = höchstens mögliche
+    pub mod_erhoehung: String,
 }
 
 impl Input {
@@ -290,7 +322,10 @@ impl Input {
                         ..keep
                     };
                 }
-                Kind::Graduated | Kind::GraduatedAgreement | Kind::IndexAgreement => {}
+                Kind::Graduated
+                | Kind::GraduatedAgreement
+                | Kind::IndexAgreement
+                | Kind::Modernization => {}
             }
         }
         // Stammdaten des Mietverhältnisses gehen dem letzten Schreiben vor
@@ -342,6 +377,9 @@ impl Input {
                     .map(|year| format!("{} ", first.add_months(12 * year).iso_month()))
                     .collect::<Vec<_>>()
                     .join("\n");
+            }
+            Kind::Modernization => {
+                input.mod_angekuendigt = "ja".into();
             }
             Kind::IndexAgreement => {
                 input.ab = month.add_months(1).iso_month();
@@ -570,21 +608,25 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let effective = match kind {
         Kind::Graduated | Kind::IndexAgreement => chosen,
         Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
-        Kind::Index | Kind::Comparable => receipt.map(|receipt| {
-            let earliest = if kind == Kind::Index {
-                legal::index_effective(receipt)
-            } else {
-                legal::comparable_effective(receipt)
+        Kind::Index | Kind::Comparable | Kind::Modernization => receipt.map(|receipt| {
+            let earliest = match kind {
+                Kind::Index => legal::index_effective(receipt),
+                Kind::Modernization => {
+                    legal::modernization_effective(receipt, modernization_delayed(input))
+                }
+                _ => legal::comparable_effective(receipt),
             };
             match chosen {
                 Some(month) if month < earliest => {
                     check.error(format!(
                         "Bei Zugang am {receipt} gilt die neue Miete frühestens ab {} ({}).",
                         earliest,
-                        if kind == Kind::Index {
-                            "§ 557b Abs. 3 BGB: übernächster Monat nach Zugang"
-                        } else {
-                            "§ 558b Abs. 1 BGB: dritter Monat nach Zugang"
+                        match kind {
+                            Kind::Index => "§ 557b Abs. 3 BGB: übernächster Monat nach Zugang",
+                            Kind::Modernization if modernization_delayed(input) =>
+                                "§ 559b Abs. 2 BGB: dritter Monat nach Zugang, sechs Monate später ohne ordnungsgemäße Ankündigung",
+                            Kind::Modernization => "§ 559b Abs. 2 BGB: dritter Monat nach Zugang",
+                            _ => "§ 558b Abs. 1 BGB: dritter Monat nach Zugang",
                         }
                     ));
                     earliest
@@ -702,6 +744,15 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             &old,
             effective,
             since,
+            &mut context,
+        ),
+        Kind::Modernization => modernization(
+            &mut check,
+            input,
+            contract,
+            &old,
+            effective,
+            date,
             &mut context,
         ),
     };
@@ -1663,6 +1714,234 @@ fn index_agreement(
     (Some(old.base), note)
 }
 
+/// Betrag in Cent, leer = 0, nicht negativ
+fn amount_or_zero(check: &mut Check, value: &str, label: &str) -> i64 {
+    match parse_amount(value, false) {
+        Ok(Some(number)) if number >= 0 => number,
+        Ok(Some(_)) => {
+            check.error(format!("{label} darf nicht negativ sein."));
+            0
+        }
+        Ok(None) => 0,
+        Err(message) => {
+            check.error(format!("{label}: {message}."));
+            0
+        }
+    }
+}
+
+/// Höchste Erhöhung nach § 559 Abs. 1 BGB ohne Kappung: 8 % der auf die Wohnung entfallenden
+/// Kosten im Jahr, je Monat in Cent. None, wenn Angaben fehlen.
+fn modernization_monthly(input: &Input) -> Option<i64> {
+    let amount = |value: &str| parse_amount(value, false).ok().flatten().unwrap_or(0);
+    let costs = parse_amount(&input.mod_kosten, false).ok().flatten()?;
+    let eligible = costs - amount(&input.mod_instandhaltung) - amount(&input.mod_drittmittel);
+    let share = modernization_share(input, eligible)?;
+    (share > 0).then(|| (share * 8 + 600) / 1200)
+}
+
+/// Anteil der Wohnung an den umlagefähigen Kosten, nach Wohnfläche
+fn modernization_share(input: &Input, eligible: i64) -> Option<i64> {
+    let total = parse_amount(&input.mod_flaeche_gesamt, false)
+        .ok()
+        .flatten();
+    match total.filter(|total| *total > 0) {
+        None => Some(eligible),
+        Some(total) => {
+            let area = parse_amount(&input.flaeche, false).ok().flatten()?;
+            Some(
+                i64::try_from(i128::from(eligible) * i128::from(area) / i128::from(total))
+                    .unwrap_or(0),
+            )
+        }
+    }
+}
+
+/// Die Frist verlängert sich um sechs Monate, wenn die Modernisierung nicht angekündigt wurde
+/// oder die Erhöhung die angekündigte um mehr als 10 % übersteigt (§ 559b Abs. 2 BGB)
+fn modernization_delayed(input: &Input) -> bool {
+    if input.mod_angekuendigt != "ja" {
+        return true;
+    }
+    let announced = parse_amount(&input.mod_angekuendigt_betrag, false)
+        .ok()
+        .flatten()
+        .filter(|amount| *amount > 0);
+    let increase = parse_amount(&input.mod_erhoehung, false)
+        .ok()
+        .flatten()
+        .filter(|amount| *amount > 0)
+        .or_else(|| modernization_monthly(input));
+    matches!((announced, increase), (Some(announced), Some(increase)) if increase * 10 > announced * 11)
+}
+
+/// Mieterhöhung nach Modernisierung (§§ 559 bis 559b BGB)
+fn modernization(
+    check: &mut Check,
+    input: &Input,
+    contract: &Contract,
+    old: &legal::Amount,
+    effective: Date,
+    date: Date,
+    context: &mut Value,
+) -> (Option<i64>, String) {
+    let history = &contract.history;
+    if history.kind_at(effective) == "index" {
+        check.warn(
+            "Bei einer Indexmiete ist eine Erhöhung nach Modernisierung nur für Maßnahmen möglich, \
+             die der Vermieter nicht zu vertreten hat, etwa gesetzlich vorgeschriebene (§ 557b Abs. 2 BGB).",
+        );
+    }
+    let measures = lines(&input.mod_massnahmen);
+    if measures.is_empty() {
+        check.error("Bitte die durchgeführten Maßnahmen beschreiben, eine je Zeile.");
+    }
+    let finished = check.date(&input.mod_abschluss, "Abschluss der Maßnahmen", true);
+    if let Some(finished) = finished
+        && finished > date
+    {
+        check.error(
+            "Die Erhöhung ist erst nach Abschluss der Maßnahmen möglich (§ 559 Abs. 1 BGB).",
+        );
+    }
+    let costs = check.number(&input.mod_kosten, "Kosten der Maßnahmen", true);
+    let upkeep = amount_or_zero(check, &input.mod_instandhaltung, "Instandhaltungsanteil");
+    let funding = amount_or_zero(check, &input.mod_drittmittel, "Drittmittel");
+    let area = check.number(&input.flaeche, "Wohnfläche", true);
+    let total_area = match input.mod_flaeche_gesamt.trim() {
+        "" => None,
+        _ => check.number(
+            &input.mod_flaeche_gesamt,
+            "Wohnfläche aller Wohnungen",
+            false,
+        ),
+    };
+    if let (Some(area), Some(total)) = (area, total_area)
+        && total < area
+    {
+        check.error("Die Wohnfläche aller Wohnungen ist kleiner als die dieser Wohnung.");
+    }
+    if upkeep == 0 {
+        check.warn(
+            "Kein Instandhaltungsanteil: Kosten, die für fällige Erhaltungsmaßnahmen ohnehin \
+             angefallen wären, gehören nicht zu den umlagefähigen Kosten (§ 559 Abs. 2 BGB).",
+        );
+    }
+    let (Some(costs), Some(area)) = (costs, area) else {
+        return (None, String::new());
+    };
+    let eligible = costs - upkeep - funding;
+    if eligible <= 0 {
+        check.error("Nach Abzug von Instandhaltung und Drittmitteln bleiben keine Kosten.");
+        return (None, String::new());
+    }
+    let share = modernization_share(input, eligible).unwrap_or(eligible);
+    let yearly = (share * 8 + 50) / 100;
+    let monthly = (share * 8 + 600) / 1200;
+
+    // Kappungsgrenze (§ 559 Abs. 3a BGB): in sechs Jahren höchstens 3 €/m² im Monat, bei einer
+    // Miete unter 7 €/m² höchstens 2 €/m². Erhöhungen nach § 558 und § 560 zählen nicht mit.
+    let apartment = old.base - old.parts_total();
+    let per_square_metre = apartment * 100 / area.max(1);
+    let limit_per_square_metre = if per_square_metre < 700 { 200 } else { 300 };
+    let cap = limit_per_square_metre * area / 100;
+    let window = effective.add_months(-72);
+    let mut earlier = 0;
+    let mut before: Option<i64> = None;
+    for amount in &history.amounts {
+        if amount.from >= effective {
+            break;
+        }
+        if amount.reason == "modernization"
+            && amount.from > window
+            && let Some(previous) = before
+        {
+            earlier += (amount.base - previous).max(0);
+        }
+        before = Some(amount.base);
+    }
+    let room = (cap - earlier).max(0);
+    let maximum = monthly.min(room);
+    if maximum <= 0 {
+        check.error(format!(
+            "Die Kappungsgrenze von {} im Monat ist mit früheren Erhöhungen nach Modernisierung \
+             in den letzten sechs Jahren ({}) schon ausgeschöpft.",
+            euro(cap),
+            euro(earlier)
+        ));
+        return (None, String::new());
+    }
+    let increase = match input.mod_erhoehung.trim() {
+        "" => maximum,
+        _ => match check.number(&input.mod_erhoehung, "Erhöhung je Monat", false) {
+            Some(chosen) if chosen > maximum => {
+                check.error(format!(
+                    "Höchstens {} im Monat sind möglich.",
+                    euro(maximum)
+                ));
+                maximum
+            }
+            Some(chosen) => chosen,
+            None => maximum,
+        },
+    };
+    let delayed = modernization_delayed(input);
+    if delayed {
+        check.warn(if input.mod_angekuendigt == "ja" {
+            "Die Erhöhung liegt mehr als 10 % über der angekündigten: Die neue Miete gilt erst \
+             sechs Monate später (§ 559b Abs. 2 BGB)."
+        } else {
+            "Ohne Ankündigung nach § 555c BGB gilt die neue Miete erst sechs Monate später \
+             (§ 559b Abs. 2 BGB)."
+        });
+    }
+    check.fact("Umlagefähige Kosten", euro(eligible));
+    if share != eligible {
+        check.fact("Anteil der Wohnung", euro(share));
+    }
+    check.fact(
+        "8 % im Jahr",
+        format!("{} = {} im Monat", euro(yearly), euro(monthly)),
+    );
+    check.fact(
+        "Kappungsgrenze",
+        format!(
+            "{} im Monat ({} je m²{})",
+            euro(cap),
+            euro(limit_per_square_metre),
+            if earlier > 0 {
+                format!(", davon schon {} in sechs Jahren", euro(earlier))
+            } else {
+                String::new()
+            }
+        ),
+    );
+    context["modernisierung"] = json!({
+        "massnahmen": measures,
+        "abschluss": finished.map(Date::iso),
+        "kosten": costs,
+        "instandhaltung": upkeep,
+        "drittmittel": funding,
+        "umlagefaehig": eligible,
+        "flaeche": area,
+        "flaeche_gesamt": total_area,
+        "anteil": share,
+        "jaehrlich": yearly,
+        "monatlich": monthly,
+        "kappung": cap,
+        "kappung_qm": limit_per_square_metre,
+        "bisher_umgelegt": earlier,
+        "gekappt": room < monthly,
+        "erhoehung": increase,
+        "verzoegert": delayed,
+    });
+    let first = measures.first().cloned().unwrap_or_default();
+    (
+        Some(old.base + increase),
+        format!("Modernisierung: {first}"),
+    )
+}
+
 /// Neue Sollmiete für die Eingangskontrolle
 pub struct NewAmount {
     pub from: Date,
@@ -1758,7 +2037,7 @@ impl Draft {
                 });
                 entries.index_base = Date::parse_month(&input.index_alt_monat);
             }
-            Kind::Graduated | Kind::Index | Kind::Comparable => {
+            Kind::Graduated | Kind::Index | Kind::Comparable | Kind::Modernization => {
                 entries.amounts.push(NewAmount {
                     from: self.effective,
                     base: self.new_base,
@@ -1980,6 +2259,15 @@ pub mod sample {
                 input.index_alt = "121,4".into();
                 input.index_alt_monat = "2026-11".into();
             }
+            Kind::Modernization => {
+                input.mod_massnahmen =
+                    "Wärmedämmung der Fassade\nEinbau von Fenstern mit Dreifachverglasung".into();
+                input.mod_abschluss = "2026-10-15".into();
+                input.mod_kosten = "60000".into();
+                input.mod_instandhaltung = "12000".into();
+                input.mod_drittmittel = "6000".into();
+                input.mod_flaeche_gesamt = "300".into();
+            }
         }
         input
     }
@@ -1993,6 +2281,23 @@ mod tests {
         let mut input = sample::input(kind);
         change(&mut input);
         evaluate(kind, &input, &sample::contract(), &sample::sender())
+    }
+
+    #[test]
+    fn modernization_eight_percent_with_cap() {
+        // 60.000 − 12.000 − 6.000 = 42.000 €, Anteil nach Fläche, 8 % im Jahr
+        let outcome = run(Kind::Modernization, |_| {});
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.expect("Entwurf");
+        let increase = draft.new_base - draft.old_base;
+        let context = &draft.context["modernisierung"];
+        assert_eq!(context["umlagefaehig"], 4_200_000);
+        assert_eq!(increase, context["erhoehung"].as_i64().unwrap());
+        assert!(increase > 0 && increase <= context["kappung"].as_i64().unwrap());
+        // Ohne Ankündigung sechs Monate später
+        let late = run(Kind::Modernization, |input| input.mod_angekuendigt.clear());
+        let late = late.draft.expect("Entwurf");
+        assert_eq!(draft.effective.add_months(6), late.effective);
     }
 
     #[test]
