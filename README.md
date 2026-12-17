@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.18.1 (2026-12-17)
+
+- Menü: Rauchmelder unter Objekte, Postfach unter Aufgaben
+
 ### 0.18.0 (2026-12-17)
 
 - Schreiben: persönliche Anrede aus dem Mietvertrag oder mit dem Namen
