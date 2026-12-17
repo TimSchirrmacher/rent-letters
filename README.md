@@ -115,6 +115,13 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.2.0 (2026-12-17)
+
+- Staffel- und Indexvereinbarung: Nachtrag zum Mietvertrag in zwei Ausfertigungen, Hinterlegen trägt Vertragsart und Stufen in rent-check ein
+- Vertragsart aus rent-check in den Prüfungen; Übersicht und Formular zeigen sie und die nächste rechtliche Möglichkeit einer Erhöhung
+- Komponenten der Einheit (Stellplatz, Küche, …) in der Mietsache, Aufteilung der Kaltmiete beim Hinterlegen
+- Hinweistexte hinter ?-Symbolen
+
 ### 0.1.2 (2026-12-16)
 
 - Navigation verlinkt die Nebenkostenabrechnung
