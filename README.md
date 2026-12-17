@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.14.0 (2026-12-17)
+
+- Staffel- und Indexvereinbarung: Zusammensetzung der Miete mit Vorauszahlung und Gesamtmiete
+
 ### 0.13.5 (2026-12-17)
 
 - Vereinbarungen: Vorteile als persönlicher Text, ohne „Kein Aufwand“
