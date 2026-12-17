@@ -6,7 +6,7 @@
    Unterschrift des Mieters. #>
 <% block betreff %>Vereinbarung einer Indexmiete<% endblock %>
 <% block inhalt %>
-wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete gibt es dann nicht mehr.
+wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete sind dann ausgeschlossen.
 
 Ausgangspunkt sind die heutige Nettokaltmiete von << miete.alt|euro >> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. Ihre Miete setzt sich zu Beginn so zusammen:
 
