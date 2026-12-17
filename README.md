@@ -117,6 +117,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.3.0 (2026-12-17)
+
+- Indexmiete mit amtlichen Werten des Verbraucherpreisindex aus index-sync; bisheriger Indexmonat aus der Sollmiete, Hinterlegen trägt den neuen ein
+
 ### 0.2.0 (2026-12-17)
 
 - Staffel- und Indexvereinbarung: Nachtrag zum Mietvertrag in zwei Ausfertigungen, Hinterlegen trägt Vertragsart und Stufen in rent-check ein
