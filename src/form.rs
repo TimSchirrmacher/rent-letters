@@ -238,6 +238,13 @@ impl Input {
                 Kind::Graduated | Kind::GraduatedAgreement | Kind::IndexAgreement => {}
             }
         }
+        // Stammdaten des Mietverhältnisses gehen dem letzten Schreiben vor
+        if !contract.lease_date.is_empty() {
+            input.vertrag_vom.clone_from(&contract.lease_date);
+        }
+        if !contract.clause.is_empty() && matches!(kind, Kind::Graduated | Kind::Index) {
+            input.klausel.clone_from(&contract.clause);
+        }
         match kind {
             Kind::Graduated => {
                 // Nächste hinterlegte Änderung der Kaltmiete, am liebsten eine Staffel
@@ -1547,6 +1554,8 @@ pub mod sample {
             city: "Musterstadt".into(),
             area: Some(7_250),
             components: vec!["Stellplatz 3".into()],
+            lease_date: String::new(),
+            clause: String::new(),
             history: History {
                 start: d("2022-01-01"),
                 end: None,
@@ -1653,6 +1662,29 @@ mod tests {
         assert!(outcome.errors[0].contains("frühestens ab 01.02.2027"));
         let outcome = run(Kind::Index, |input| input.index_neu = "117,0".into());
         assert!(outcome.errors[0].contains("nicht gestiegen"));
+    }
+
+    #[test]
+    fn master_data_wins_over_last_letter() {
+        let mut contract = sample::contract();
+        contract.lease_date = "2021-11-15".into();
+        contract.clause = "§ 4 Abs. 2".into();
+        let last = Input {
+            vertrag_vom: "2020-01-01".into(),
+            klausel: "§ 9".into(),
+            ..Input::default()
+        };
+        let input = Input::prefill(
+            Kind::Index,
+            &contract,
+            Some(&last),
+            Some((Kind::Index, &last)),
+        );
+        assert_eq!(input.vertrag_vom, "2021-11-15");
+        assert_eq!(input.klausel, "§ 4 Abs. 2");
+        let input = Input::prefill(Kind::Comparable, &contract, Some(&last), None);
+        assert_eq!(input.vertrag_vom, "2021-11-15");
+        assert_eq!(input.klausel, "");
     }
 
     #[test]

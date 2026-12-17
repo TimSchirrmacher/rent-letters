@@ -29,6 +29,10 @@ pub struct Contract {
     pub today: Date,
     /// Amtlicher Verbraucherpreisindex, `None` ohne index-sync
     pub vpi: Option<Vpi>,
+    /// Mietvertrag vom (JJJJ-MM-TT) und Klausel zur Mietanpassung aus den Stammdaten in
+    /// rent-check, leer ohne Angabe
+    pub lease_date: String,
+    pub clause: String,
 }
 
 impl Contract {
@@ -115,7 +119,9 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     coalesce(p.postal_code, ''), coalesce(p.city, ''),
                     round(u.area * 100)::bigint,
                     to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
-                    to_char(current_date, 'YYYY-MM-DD'), u.id
+                    to_char(current_date, 'YYYY-MM-DD'), u.id,
+                    coalesce(to_jsonb(k) ->> 'lease_date', ''),
+                    coalesce(to_jsonb(k) ->> 'adjustment_clause', '')
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -163,6 +169,9 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         },
         today,
         vpi: vpi::load(db).await?,
+        // Über to_jsonb, damit es auch vor der Migration 0011 von rent-check geht
+        lease_date: row.get(14),
+        clause: row.get(15),
     }))
 }
 

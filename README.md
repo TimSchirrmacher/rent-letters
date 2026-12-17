@@ -75,7 +75,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 | `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung` oder `indexvereinbarung` |
 | `datum`, `zugang`, `ab` | Datum des Schreibens, Zugang beim Mieter, erster Tag der neuen Miete |
 | `empfaenger`, `anrede`, `mietsache` | wie im Formular |
-| `vertrag_vom`, `klausel`, `zusatz`, `anlagen` | optional; `anlagen` ist eine Liste |
+| `vertrag_vom`, `klausel`, `zusatz`, `anlagen` | optional; `anlagen` ist eine Liste. `vertrag_vom` und `klausel` schlägt das Formular aus den Angaben des Mietverhältnisses in rent-check vor |
 | `mieter`, `einheit`, `objekt` | aus Eingangskontrolle und Stammdaten |
 | `letzte_aenderung` | seit wann die Kaltmiete unverändert ist |
 | `absender.name`, `.strasse`, `.plz`, `.ort`, `.telefon`, `.email`, `.iban`, `.bank`, `.unterschrift`, `.mehrere` | Absender, `mehrere` für „wir“ statt „ich“ |
