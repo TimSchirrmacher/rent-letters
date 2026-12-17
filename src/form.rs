@@ -76,7 +76,7 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Graduated => "Staffelmiete",
+            Self::Graduated => "Staffel-Erinnerung",
             Self::Index => "Indexmiete",
             Self::Comparable => "Vergleichsmiete",
             Self::GraduatedAgreement => "Staffelvereinbarung",
@@ -731,7 +731,7 @@ fn graduated(
     });
     (
         new,
-        format!("Staffelmiete, Schreiben vom {}", context_date(context)),
+        format!("Staffelstufe, Erinnerung vom {}", context_date(context)),
     )
 }
 

@@ -1,7 +1,7 @@
 <% extends "rahmen.tex" %>
 <# Erinnerung an die nächste Stufe einer Staffelmiete (§ 557a BGB). Die Erhöhung gilt schon
    nach dem Vertrag, das Schreiben ist nur ein Hinweis. #>
-<% block betreff %>Staffelmiete: neue Miete ab dem << ab|datum >><% endblock %>
+<% block betreff %>Erinnerung: vereinbarte Staffelmiete ab dem << ab|datum >><% endblock %>
 <% block inhalt %>
 <% if klausel %>in << klausel >> des Mietvertrags<% else %>im Mietvertrag<% endif %><% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %> ist eine Staffelmiete vereinbart (§~557a BGB). Zum << ab|datum >> erhöht sich die monatliche Nettokaltmiete deshalb wie vereinbart von << miete.alt|euro >> auf << miete.neu|euro >>. Einer weiteren Erklärung oder Zustimmung bedarf es dafür nicht, dieses Schreiben dient nur der Erinnerung.
 
