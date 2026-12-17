@@ -120,6 +120,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.11.0 (2026-12-17)
+
+- Vergleichsmiete: Vergleichsmiete der Wohnung, Kappungsgrenze (Miete vor drei Jahren, Modernisierungen außer Betracht) und Höchstbetrag berechnet und angezeigt; eingetragen wird nur die Erhöhung in %, leer = Höchstbetrag
+
 ### 0.10.0 (2026-12-17)
 
 - Vergleichsmiete: drei Vergleichswohnungen als Standardbegründung; vermietete Wohnungen aus dem eigenen Bestand (Lage, Fläche, Zimmer, Miete je m² ohne Komponenten) per Knopf übernehmen; Hinweis, wenn eine weniger als die verlangte Vergleichsmiete kostet
