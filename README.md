@@ -119,6 +119,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.8.0 (2026-12-17)
+
+- Staffel-Erinnerung: „Stufe ab“ als Auswahl der künftigen Stufen und der letzten Erhöhung, Kaltmiete aus der Sollmiete der Stufe (htmx-Neuberechnung)
+
 ### 0.7.0 (2026-12-17)
 
 - Formular Indexmiete: Indexwerte aus den Monaten, neue Miete ab dem Zugang und neue Kaltmiete nach dem Index werden berechnet und sind nicht mehr einzutragen; Neuberechnung bei Änderung per htmx
