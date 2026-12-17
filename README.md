@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.12.4 (2026-12-17)
+
+- Header: Schriftzug Immobilien entfernt
+
 ### 0.12.3 (2026-12-17)
 
 - Menü: Manuelle Buchungen im Dropdown Umsätze
