@@ -8,19 +8,20 @@
 wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Staffelmiete zu vereinbaren (§~557a BGB). Statt späterer Erhöhungen bis zur ortsüblichen Vergleichsmiete steht die Nettokaltmiete damit für die nächsten Jahre fest:
 
 \begin{center}
-\begin{tabular}{@{}lrr@{}}
+\small
+\begin{tabular}{@{}lrr<% for teil in miete.teile %>r<% endfor %>rr@{}}
 \toprule
-ab & Nettokaltmiete & Änderung \\
+ab & \shortstack[r]{Netto-\\kaltmiete} & Änderung<% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %> & \shortstack[r]{Vorauszahlung\\Betriebskosten} & \shortstack[r]{Gesamt-\\miete} \\
 \midrule
-bisher & << miete.alt|euro >> & \\
+bisher & << miete.alt|euro >> &<% for teil in miete.teile %> & << teil.alt|euro >><% endfor %> & << miete.vorauszahlung_alt|euro >> & << miete.gesamt_alt|euro >> \\
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %> \\
+<< stufe.ab|datum >> & \textbf{<< stufe.kaltmiete|euro >>} & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
 
-Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
+Die Staffel betrifft nur die Nettokaltmiete<% if miete.teile|length > 1 %>; die Beträge für << miete.teile[1:]|map(attribute="name")|join(", ") >> bleiben gleich, die Änderung entfällt auf die Wohnung<% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt: Sie ist mit dem heutigen Betrag angesetzt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
 
 Was bedeutet das für Sie? Sie wissen schon heute, welche Miete Sie in jedem Jahr der Laufzeit zahlen, und können fest damit planen. Steigen die Mieten in der Umgebung stärker, ändert das an Ihrer Miete nichts. Und auch wenn << "wir" if absender.mehrere else "ich" >> in dieser Zeit am Haus modernisiere<< "n" if absender.mehrere else "" >>, kommt keine zusätzliche Erhöhung auf Sie zu.
 
@@ -47,18 +48,20 @@ und << mieter >> \hfill(Mieter)\\
 über die Mietsache << mietsache >>.
 
 \begin{enumerate}
-\item Ab dem << ab|datum >> gilt eine Staffelmiete. Die monatliche Nettokaltmiete beträgt
+\item Ab dem << ab|datum >> gilt eine Staffelmiete. Die monatliche Miete beträgt
 \begin{center}
-\begin{tabular}{@{}lr@{}}
+\small
+\begin{tabular}{@{}lr<% for teil in miete.teile %>r<% endfor %>rr@{}}
 \toprule
-ab & Nettokaltmiete \\
+ab & \shortstack[r]{Netto-\\kaltmiete}<% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %> & \shortstack[r]{Vorauszahlung\\Betriebskosten} & \shortstack[r]{Gesamt-\\miete} \\
 \midrule
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> \\
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
+Die Staffel gilt für die Nettokaltmiete. Die Vorauszahlung auf die Betriebskosten ist mit dem derzeitigen Betrag angegeben.
 \item Die Miete bleibt jeweils mindestens ein Jahr unverändert. <% if staffel.bis %>Die Staffelmiete gilt bis einschließlich << staffel.bis|monat >>. <% endif %>Während ihrer Laufzeit ist eine Erhöhung nach den §§~558 bis 559b BGB ausgeschlossen.
 \item Vorauszahlungen auf die Betriebskosten bleiben unberührt und können wie bisher angepasst werden (§~560 BGB).
 \item Im Übrigen gilt der Mietvertrag unverändert fort.

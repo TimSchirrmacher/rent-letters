@@ -8,7 +8,23 @@
 <% block inhalt %>
 wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete gibt es dann nicht mehr.
 
-Ausgangspunkt sind die heutige Nettokaltmiete von << miete.alt|euro >> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. Eine erste Anpassung ist frühestens ab dem << index.erste_anpassung|datum >> möglich. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt.
+Ausgangspunkt sind die heutige Nettokaltmiete von << miete.alt|euro >> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. Ihre Miete setzt sich zu Beginn so zusammen:
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Nettokaltmiete & << miete.neu|euro >> \\
+<% for teil in miete.teile %>
+\quad davon << teil.name >> & << teil.neu|euro >> \\
+<% endfor %>
+Vorauszahlung auf die Betriebskosten & << miete.vorauszahlung|euro >> \\
+\midrule
+Gesamtmiete & << miete.gesamt_neu|euro >> \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Der Index gilt für die gesamte Nettokaltmiete<% if miete.teile|length > 1 %> einschließlich << miete.teile[1:]|map(attribute="name")|join(", ") >><% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Eine erste Anpassung ist frühestens ab dem << index.erste_anpassung|datum >> möglich.
 
 Was bedeutet das für Sie? Ihre Miete entwickelt sich nur so wie die allgemeinen Lebenshaltungskosten, höchstens einmal im Jahr, und jede Anpassung können Sie mit den amtlichen Zahlen selbst nachrechnen. Steigen die Mieten in der Umgebung stärker als die Preise, merken Sie davon nichts. Nach einer Modernisierung darf die Miete nur steigen, wenn die Maßnahme gesetzlich vorgeschrieben ist oder << "wir sie" if absender.mehrere else "ich sie" >> aus anderen Gründen nicht zu vertreten << "haben" if absender.mehrere else "habe" >>. Und es geht in beide Richtungen: Sinkt der Index, können auch Sie eine niedrigere Miete verlangen.
 
@@ -35,7 +51,7 @@ und << mieter >> \hfill(Mieter)\\
 über die Mietsache << mietsache >>.
 
 \begin{enumerate}
-\item Ab dem << ab|datum >> wird die Nettokaltmiete durch den vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland bestimmt (Indexmiete). Sie beträgt zu Beginn monatlich << miete.alt|euro >>. Ausgangswert ist der Index (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten.
+\item Ab dem << ab|datum >> wird die Nettokaltmiete durch den vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland bestimmt (Indexmiete). Sie beträgt zu Beginn monatlich << miete.alt|euro >><% if miete.teile|length > 1 %> (davon <% for teil in miete.teile %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>)<% endif %>; hinzu kommt die Vorauszahlung auf die Betriebskosten von derzeit << miete.vorauszahlung|euro >>, zusammen << miete.gesamt_neu|euro >>. Ausgangswert ist der Index (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten.
 \item Ändert sich der Index, kann jede Vertragspartei durch Erklärung in Textform eine entsprechende Anpassung der Miete verlangen. Die Erklärung gibt die eingetretene Änderung des Index und die neue Miete oder die Erhöhung in einem Geldbetrag an. Die geänderte Miete ist ab dem Beginn des übernächsten Monats nach dem Zugang der Erklärung zu zahlen.
 \item Die Miete bleibt, von Erhöhungen nach den §§~559 bis 560 BGB abgesehen, jeweils mindestens ein Jahr unverändert. Eine Erhöhung nach §~558 BGB ist ausgeschlossen, eine nach §~559 BGB nur, soweit der Vermieter bauliche Maßnahmen auf Grund von Umständen durchgeführt hat, die er nicht zu vertreten hat.
 \item Vorauszahlungen auf die Betriebskosten bleiben unberührt und können wie bisher angepasst werden (§~560 BGB).

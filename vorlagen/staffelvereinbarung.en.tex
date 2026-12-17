@@ -8,19 +8,20 @@
 as discussed, << "we propose" if absender.mehrere else "I propose" >> to agree on a graduated rent (Staffelmiete, Section~557a of the German Civil Code, BGB) for the rent<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %> from << ab|datum >>. Instead of later increases to the local comparative rent, the net rent excluding service charges is then fixed for the coming years:
 
 \begin{center}
-\begin{tabular}{@{}lrr@{}}
+\small
+\begin{tabular}{@{}lrr<% for teil in miete.teile %>r<% endfor %>rr@{}}
 \toprule
-from & Net rent & Change \\
+from & Net rent & Change<% for teil in miete.teile %> & \shortstack[r]{of which\\<< teil.name >>}<% endfor %> & \shortstack[r]{Service charge\\advance} & \shortstack[r]{Total\\rent} \\
 \midrule
-currently & << miete.alt|euro >> & \\
+currently & << miete.alt|euro >> &<% for teil in miete.teile %> & << teil.alt|euro >><% endfor %> & << miete.vorauszahlung_alt|euro >> & << miete.gesamt_alt|euro >> \\
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %> \\
+<< stufe.ab|datum >> & \textbf{<< stufe.kaltmiete|euro >>} & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
 
-The advance payment for service charges is not affected. During the term of the graduated rent<% if staffel.bis %> up to and including << staffel.bis|monat >><% endif %>, other rent increases are excluded, including after a modernisation (Section~557a(2) BGB). After that, the statutory rules apply again.
+The graduated rent only concerns the net rent<% if miete.teile|length > 1 %>; the amounts for << miete.teile[1:]|map(attribute="name")|join(", ") >> stay the same, the change applies to the apartment<% endif %>. The advance payment for service charges is not affected: it is shown at today's amount and may change as before after a service charge statement. During the term of the graduated rent<% if staffel.bis %> up to and including << staffel.bis|monat >><% endif %>, other rent increases are excluded, including after a modernisation (Section~557a(2) BGB). After that, the statutory rules apply again.
 
 What does this mean for you? You already know today what rent you will pay in each year of the term and can plan with it. If rents in the area rise more sharply, your rent stays as agreed. And even if << "we" if absender.mehrere else "I" >> modernise the building during this time, there will be no additional increase for you.
 
@@ -49,18 +50,20 @@ and << mieter >> \hfill(tenant)\\
 concerning the rental property << mietsache >>.
 
 \begin{enumerate}
-\item From << ab|datum >>, a graduated rent applies. The monthly net rent excluding service charges is
+\item From << ab|datum >>, a graduated rent applies. The monthly rent is
 \begin{center}
-\begin{tabular}{@{}lr@{}}
+\small
+\begin{tabular}{@{}lr<% for teil in miete.teile %>r<% endfor %>rr@{}}
 \toprule
-from & Net rent \\
+from & Net rent<% for teil in miete.teile %> & \shortstack[r]{of which\\<< teil.name >>}<% endfor %> & \shortstack[r]{Service charge\\advance} & \shortstack[r]{Total\\rent} \\
 \midrule
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & << stufe.kaltmiete|euro >> \\
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
+The graduated rent applies to the net rent. The advance payment for service charges is shown at its current amount.
 \item The rent remains unchanged for at least one year each time. <% if staffel.bis %>The graduated rent applies up to and including << staffel.bis|monat >>. <% endif %>During its term, an increase under Sections~558 to 559b BGB is excluded.
 \item Advance payments for service charges are not affected and may be adjusted as before (Section~560 BGB).
 \item In all other respects, the lease remains unchanged.

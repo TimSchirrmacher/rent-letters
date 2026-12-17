@@ -1549,11 +1549,28 @@ fn graduated_agreement(
             None => format!("bis zur letzten Stufe {}", last.short_month()),
         },
     );
+    // Je Stufe die Zusammensetzung wie beim Hinterlegen: Komponenten wie Stellplatz bleiben,
+    // die Wohnung trägt die Änderung. Dazu die Vorauszahlung, mit der die Stufe beginnt.
+    let language = input.language();
     let mut before = old.base;
     let stages: Vec<Value> = steps
         .iter()
         .map(|&(month, rent)| {
-            let stage = json!({ "ab": month.iso(), "kaltmiete": rent, "erhoehung": rent - before });
+            let prepayment = history
+                .at(month)
+                .map_or(old.prepayment, |amount| amount.prepayment);
+            let parts: Vec<i64> = composition(history, old, month, rent, false, language)
+                .into_iter()
+                .map(|(_, _, new)| new)
+                .collect();
+            let stage = json!({
+                "ab": month.iso(),
+                "kaltmiete": rent,
+                "erhoehung": rent - before,
+                "teile": parts,
+                "vorauszahlung": prepayment,
+                "gesamt": rent + prepayment,
+            });
             before = rent;
             stage
         })
