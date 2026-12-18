@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.18.3 (2026-12-18)
+
+- Schreiben: Texte mit schmalem Leerzeichen (z. B. aus Word), geschütztem Leerzeichen, unsichtbaren Zeichen oder Minuszeichen brechen das PDF nicht mehr ab
+
 ### 0.18.2 (2026-12-17)
 
 - Menü: Zählerablesung unter Objekte, Belege unter Umsätze
