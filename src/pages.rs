@@ -20,6 +20,7 @@ use crate::{
     filters,
     form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
+    mail::{self, MailForm, Summary},
     session::encode,
     store::Store,
     tex::TEMPLATES,
@@ -64,6 +65,8 @@ pub fn router() -> Router<Shared> {
         )
         .route("/objekte/schreiben/{id}/hinterlegen", post(record))
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
+        .route("/objekte/schreiben/{id}/mail", post(send_mail))
+        .route("/objekte/schreiben/{id}/versand", get(mail_status))
         .route("/objekte/schreiben/health", get(web::health))
         .route("/objekte/schreiben/static/app.css", get(web::css))
         .route("/objekte/schreiben/static/datum.js", get(web::datum))
@@ -129,6 +132,13 @@ struct LetterRow {
     /// Freies Schreiben: ohne Miete, mit Betreff
     free: bool,
     subject: String,
+    /// Mailversand: Tag und Adressen des letzten Versands, leer = nicht per Mail verschickt
+    mailed_on: String,
+    mailed_to: String,
+    /// Mail wartet im Postausgang
+    mail_pending: bool,
+    /// Mail ist fehlgeschlagen
+    mail_failed: bool,
 }
 
 #[derive(Template)]
@@ -155,7 +165,8 @@ const LETTER_COLUMNS: &str = "id, contract_id, kind, tenant, unit, property,
     round(prepayment * 100)::bigint, recorded, file, note, inputs,
     to_char(created_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'),
     to_char(updated_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'), automatic,
-    to_char(send_by, 'YYYY-MM-DD')";
+    to_char(send_by, 'YYYY-MM-DD'),
+    coalesce(to_char(mailed_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY'), ''), mailed_to";
 
 pub(crate) struct Letter {
     pub(crate) id: i32,
@@ -179,6 +190,9 @@ pub(crate) struct Letter {
     pub(crate) automatic: bool,
     /// Beim Mieter spätestens am
     pub(crate) send_by: Option<Date>,
+    /// Zuletzt per Mail verschickt am (TT.MM.JJJJ, leer = nie) an
+    pub(crate) mailed_on: String,
+    pub(crate) mailed_to: String,
 }
 
 fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
@@ -205,6 +219,8 @@ fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
         updated: row.get(16),
         automatic: row.get(17),
         send_by: row.get::<_, Option<&str>>(18).and_then(Date::parse),
+        mailed_on: row.get(19),
+        mailed_to: row.get(20),
     })
 }
 
@@ -239,6 +255,8 @@ async fn load_letter(db: &impl GenericClient, id: i32) -> Result<Letter, AppErro
 
 async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>) -> PageResult {
     let db = state.db().await?;
+    // Zuerst abgleichen, damit die Liste den neuesten Versand zeigt
+    let mails = mail::summaries(&**db, None).await?;
     let letters = load_letters(&**db, query.vertrag).await?;
     let contracts = contract::active(&**db).await?;
     let sender = contract::sender(&**db).await?;
@@ -305,6 +323,10 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                     .send_by
                     .map(|date| format!("zustellen bis {date}"))
                     .unwrap_or_default(),
+                mail_pending: mails.get(&letter.id).is_some_and(|m| !m.pending.is_empty()),
+                mail_failed: mails.get(&letter.id).is_some_and(|m| !m.failed.is_empty()),
+                mailed_on: letter.mailed_on,
+                mailed_to: letter.mailed_to,
             })
             .collect(),
         contracts: contracts.unwrap_or_default(),
@@ -390,6 +412,8 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             "datei",
             "vertrag_id",
             "betreff",
+            "per_mail_am",
+            "per_mail_an",
         ],
     );
     for letter in load_letters(&**db, None).await? {
@@ -410,6 +434,8 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             Cell::Text(Some(format!("{}.pdf", letter.file))),
             Cell::Int(Some(letter.contract_id.into())),
             Cell::Text(Some(letter.inputs.betreff.trim().to_owned())),
+            Cell::Text(Date::parse(&letter.mailed_on).map(Date::iso)),
+            Cell::Text(Some(letter.mailed_to)),
         ]);
     }
     table.download(&query.format)
@@ -1167,12 +1193,101 @@ struct LetterPage {
     /// Freies Schreiben: ohne Miete und ohne Eingangskontrolle
     free: bool,
     subject: String,
+    status: MailStatus,
+    /// Rolle mail_client vorhanden
+    mail_ready: bool,
+    /// Hinweis zum Mailversand, z. B. Postfach nicht eingerichtet
+    mail_notice: &'static str,
+    mail_form: MailForm,
+    /// Fehler im Formular „Per Mail senden“
+    mail_errors: Vec<String>,
+    attachment: String,
+}
+
+/// Stand des Mailversands auf der Seite des Schreibens, lädt sich neu, solange eine Mail wartet
+struct MailStatus {
+    id: i32,
+    mail: Summary,
+    /// „per Mail verschickt am … an …“, leer = nicht verschickt
+    sent_text: String,
+}
+
+#[derive(Template)]
+#[template(path = "mail_status_part.html")]
+struct MailStatusPart {
+    status: MailStatus,
+}
+
+async fn mail_status_of(db: &impl GenericClient, letter: &Letter) -> Result<MailStatus, AppError> {
+    let mail = mail::summaries(db, Some(letter.id))
+        .await?
+        .remove(&letter.id)
+        .unwrap_or_default();
+    let sent_text = if mail.is_sent() {
+        mail.sent_text()
+    } else if !letter.mailed_on.is_empty() {
+        // Ohne Rolle mail_client der zuletzt abgeglichene Stand
+        format!(
+            "per Mail verschickt am {} an {}",
+            letter.mailed_on, letter.mailed_to
+        )
+    } else {
+        String::new()
+    };
+    Ok(MailStatus {
+        id: letter.id,
+        mail,
+        sent_text,
+    })
 }
 
 async fn letter_page(
     State(state): State<Shared>,
     Path(id): Path<i32>,
     Query(query): Query<NoticeQuery>,
+) -> PageResult {
+    letter_view(&state, id, query.hinweis, None, Vec::new()).await
+}
+
+/// Nur der Stand des Versands, für das Nachladen per htmx
+async fn mail_status(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    render(&MailStatusPart {
+        status: mail_status_of(&**db, &letter).await?,
+    })
+}
+
+/// Vorbelegte Empfänger: Mieter mit Adresse aus lease-contracts, sonst die Adressen des
+/// letzten Versands an dieses Mietverhältnis
+async fn default_recipients(
+    db: &impl GenericClient,
+    letter: &Letter,
+) -> Result<Vec<String>, AppError> {
+    let emails = contract::emails(db, letter.contract_id).await?;
+    if !emails.is_empty() {
+        return Ok(emails.into_iter().map(|(address, _)| address).collect());
+    }
+    let last: Option<String> = db
+        .query_opt(
+            "SELECT mailed_to FROM rent_letters.letters
+             WHERE contract_id = $1 AND mailed_at IS NOT NULL
+             ORDER BY mailed_at DESC LIMIT 1",
+            &[&letter.contract_id],
+        )
+        .await?
+        .map(|row| row.get(0));
+    Ok(last
+        .map(|to| to.split(", ").map(str::to_owned).collect())
+        .unwrap_or_default())
+}
+
+async fn letter_view(
+    state: &Shared,
+    id: i32,
+    notice: String,
+    mail_form: Option<MailForm>,
+    mail_errors: Vec<String>,
 ) -> PageResult {
     let db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
@@ -1186,10 +1301,32 @@ async fn letter_page(
             letter.file
         )]
     };
+    let access = mail::access(&**db).await?;
+    let mail_ready = matches!(access, mail::Access::Ready { .. });
+    let mail_notice = match access {
+        mail::Access::Missing => mail::NO_MAIL,
+        mail::Access::Ready { configured: false } => mail::NOT_CONFIGURED,
+        mail::Access::Ready { configured: true } => "",
+    };
+    let mail_form = match mail_form {
+        Some(form) => form,
+        None => {
+            let sender = contract::sender(&**db).await?;
+            let to = default_recipients(&**db, &letter).await?;
+            mail::draft(&letter, &sender, &to)
+        }
+    };
+    let status = mail_status_of(&**db, &letter).await?;
     render(&LetterPage {
         nav: "objekte",
         errors,
-        notice: query.hinweis,
+        notice,
+        status,
+        mail_ready,
+        mail_notice,
+        mail_form,
+        mail_errors,
+        attachment: attachment_name(&letter.file),
         id,
         contract_id: letter.contract_id,
         label: letter.kind.label(),
@@ -1261,6 +1398,92 @@ async fn file_response(
         content,
     )
         .into_response())
+}
+
+/// Dateiname des PDF im Anhang, wie beim Herunterladen
+fn attachment_name(file: &str) -> String {
+    format!("{}.pdf", file.rsplit('/').next().unwrap_or("schreiben"))
+}
+
+/// Größtes PDF im Anhang; viele Mailserver nehmen um 10 MB an
+const MAIL_LIMIT: usize = 8 * 1024 * 1024;
+
+/// „Per Mail senden“: legt je Adresse eine Nachricht mit dem PDF im Postausgang von mail an.
+/// Als verschickt gilt das Schreiben erst, wenn mail sie verschickt hat.
+async fn send_mail(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Form(form): Form<MailForm>,
+) -> PageResult {
+    let mut errors = Vec::new();
+    let addresses = match mail::addresses(&form.an) {
+        Ok(list) => list,
+        Err(message) => {
+            errors.push(message);
+            Vec::new()
+        }
+    };
+    let subject = form.betreff.trim().to_owned();
+    if subject.is_empty() {
+        errors.push("Bitte einen Betreff angeben.".into());
+    } else if subject.chars().any(char::is_control) {
+        errors.push("Der Betreff darf keinen Zeilenumbruch enthalten.".into());
+    }
+    let body = form.text.replace("\r\n", "\n");
+    if body.trim().is_empty() {
+        errors.push("Bitte einen Begleittext angeben.".into());
+    }
+    let mut db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    if matches!(mail::access(&**db).await?, mail::Access::Missing) {
+        errors.push(mail::NO_MAIL.into());
+    }
+    let pdf = state.files.read(&letter.file, "pdf").await?;
+    match &pdf {
+        None => errors.push(format!(
+            "Die Datei {}.pdf fehlt. Erst „Bearbeiten“ und „Erzeugen“, dann senden.",
+            letter.file
+        )),
+        Some(data) if data.len() > MAIL_LIMIT => errors.push(format!(
+            "Das PDF ist mit {} MB zu groß für eine Mail.",
+            data.len().div_ceil(1024 * 1024)
+        )),
+        Some(_) => {}
+    }
+    if !errors.is_empty() {
+        drop(db);
+        return letter_view(&state, id, String::new(), Some(form), errors).await;
+    }
+    let names = contract::emails(&**db, letter.contract_id).await?;
+    let to: Vec<(String, String)> = addresses
+        .iter()
+        .map(|address| {
+            let name = names
+                .iter()
+                .find(|(a, _)| a.eq_ignore_ascii_case(address))
+                .map(|(_, name)| name.clone())
+                .unwrap_or_default();
+            (address.clone(), name)
+        })
+        .collect();
+    mail::queue(
+        &mut db,
+        id,
+        &to,
+        &subject,
+        &body,
+        &attachment_name(&letter.file),
+        pdf.as_deref().unwrap_or_default(),
+    )
+    .await?;
+    Ok(redirect_with(
+        &format!("{BASE}/{id}"),
+        &format!(
+            "Mail an {} liegt im Postausgang und geht in der nächsten Minute raus. \
+             Als verschickt gilt das Schreiben, sobald der Versand geklappt hat.",
+            addresses.join(", ")
+        ),
+    ))
 }
 
 async fn pdf(

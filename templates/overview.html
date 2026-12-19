@@ -18,9 +18,9 @@
 <h2>Schreiben{% if let Some(id) = filter %} an {% if filter_label.is_empty() %}Mietverhältnis {{ id }}{% else %}<a href="/eingang/vertraege/{{ id }}">{{ filter_label }}</a>{% endif %} <a class="small" href="/objekte/schreiben/">alle zeigen</a>{% endif %}</h2>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Datum</th><th>Art</th><th>Mieter</th><th class="hide-sm">Einheit</th><th>Ab</th><th class="num">Kaltmiete</th><th>Eingangskontrolle</th><th></th></tr></thead>
+  <thead><tr><th>Datum</th><th>Art</th><th>Mieter</th><th class="hide-sm">Einheit</th><th>Ab</th><th class="num">Kaltmiete</th><th>Eingangskontrolle</th><th>Versand</th><th></th></tr></thead>
   <tbody>
-  {% if letters.is_empty() %}<tr><td colspan="8" class="muted">Noch keine Schreiben. Unten ein Mietverhältnis und die Art wählen.</td></tr>{% endif %}
+  {% if letters.is_empty() %}<tr><td colspan="9" class="muted">Noch keine Schreiben. Unten ein Mietverhältnis und die Art wählen.</td></tr>{% endif %}
   {% for l in letters %}
     <tr>
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}">{{ l.date }}</a></td>
@@ -36,6 +36,7 @@
       <td class="num">{{ l.old }} → <b>{{ l.new }}</b></td>
       <td>{% if l.reminder %}<span class="muted small">nicht nötig</span>{% else if l.recorded %}<span class="chip">hinterlegt</span>{% else %}<span class="chip none">nein</span>{% endif %}</td>
       {% endif %}
+      <td>{% if !l.mailed_on.is_empty() %}<span class="chip mailed" title="per Mail verschickt am {{ l.mailed_on }} an {{ l.mailed_to }}">per Mail {{ l.mailed_on }}</span><div class="muted small">an {{ l.mailed_to }}</div>{% endif %}{% if l.mail_failed %}<a class="chip failed" href="/objekte/schreiben/{{ l.id }}">Mail fehlgeschlagen</a>{% else if l.mail_pending %}<span class="chip off">Mail wartet</span>{% endif %}{% if l.mailed_on.is_empty() && !l.mail_failed && !l.mail_pending %}<span class="muted small">–</span>{% endif %}</td>
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}/pdf">PDF</a></td>
     </tr>
   {% endfor %}

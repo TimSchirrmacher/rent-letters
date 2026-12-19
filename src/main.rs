@@ -9,6 +9,7 @@ mod filters;
 mod form;
 mod format;
 mod legal;
+mod mail;
 mod migrate;
 mod pages;
 mod session;
@@ -33,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_modernization.sql"),
     include_str!("../migrations/0005_due.sql"),
     include_str!("../migrations/0006_free.sql"),
+    include_str!("../migrations/0007_mail.sql"),
 ];
 
 fn main() -> ExitCode {
@@ -63,6 +65,7 @@ fn run() -> Result<()> {
         migrate::migrate(&state.pool, "rent_letters", MIGRATIONS).await;
         auto::spawn(state.clone());
         due::spawn(state.clone());
+        mail::spawn(state.clone());
         web::serve(config.port, pages::router(), state).await
     })
 }

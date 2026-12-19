@@ -244,6 +244,22 @@ async fn addressees(
     unit: i32,
     tenant: &str,
 ) -> Result<Vec<Addressee>, AppError> {
+    Ok(lease_tenants(db, unit, tenant)
+        .await?
+        .into_iter()
+        .map(|(salutation, first, last, _)| (salutation, first, last))
+        .collect())
+}
+
+/// Anrede, Vorname, Nachname und E-Mail-Adresse eines Mieters
+type LeaseTenant = (String, String, String, String);
+
+/// Wie [`addressees`], mit E-Mail-Adresse
+async fn lease_tenants(
+    db: &impl GenericClient,
+    unit: i32,
+    tenant: &str,
+) -> Result<Vec<LeaseTenant>, AppError> {
     let readable: bool = db
         .query_one(
             "SELECT count(*) = 3 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -260,7 +276,7 @@ async fn addressees(
     }
     let rows = db
         .query(
-            "SELECT l.id, t.salutation, t.first_name, t.last_name
+            "SELECT l.id, t.salutation, t.first_name, t.last_name, coalesce(t.email, '')
              FROM lease_contracts.leases l
              JOIN lease_contracts.lease_tenants lt ON lt.lease_id = l.id
              JOIN lease_contracts.tenants t ON t.id = lt.tenant_id
@@ -270,10 +286,10 @@ async fn addressees(
         )
         .await?;
     let tenant = tenant.to_lowercase();
-    let mut leases: Vec<(i32, Vec<Addressee>)> = Vec::new();
+    let mut leases: Vec<(i32, Vec<LeaseTenant>)> = Vec::new();
     for row in &rows {
         let id: i32 = row.get(0);
-        let person = (row.get(1), row.get(2), row.get(3));
+        let person = (row.get(1), row.get(2), row.get(3), row.get(4));
         match leases.iter_mut().find(|(lease, _)| *lease == id) {
             Some((_, people)) => people.push(person),
             None => leases.push((id, vec![person])),
@@ -285,9 +301,49 @@ async fn addressees(
         .find(|people| {
             people
                 .iter()
-                .all(|(_, _, last)| tenant.contains(&last.to_lowercase()))
+                .all(|(_, _, last, _)| tenant.contains(&last.to_lowercase()))
         })
         .unwrap_or_default())
+}
+
+/// E-Mail-Adressen der Mieter eines Mietverhältnisses aus lease-contracts, mit Namen. Leer,
+/// wenn das Mietverhältnis, die Einheit oder die Leserolle fehlt.
+pub async fn emails(
+    db: &impl GenericClient,
+    contract: i32,
+) -> Result<Vec<(String, String)>, AppError> {
+    let row = match db
+        .query_opt(
+            "SELECT unit_id, tenant FROM rent_check.contracts WHERE id = $1",
+            &[&contract],
+        )
+        .await
+    {
+        Ok(row) => row,
+        Err(error) if is_missing_access(&error) => None,
+        Err(error) => return Err(error.into()),
+    };
+    let Some((Some(unit), tenant)) =
+        row.map(|row| (row.get::<_, Option<i32>>(0), row.get::<_, String>(1)))
+    else {
+        return Ok(Vec::new());
+    };
+    let mut list: Vec<(String, String)> = Vec::new();
+    for (_, first, last, email) in lease_tenants(db, unit, &tenant).await? {
+        let email = email.trim().to_owned();
+        if !crate::mail::is_address(&email) {
+            continue;
+        }
+        let name = format!("{first} {last}").trim().to_owned();
+        match list
+            .iter_mut()
+            .find(|(a, _)| a.eq_ignore_ascii_case(&email))
+        {
+            Some((_, names)) => *names = format!("{names} und {name}"),
+            None => list.push((email, name)),
+        }
+    }
+    Ok(list)
 }
 
 impl Contract {
