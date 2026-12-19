@@ -1,14 +1,16 @@
 # rent-letters
 
-Mietanpassungsschreiben unter `/objekte/schreiben/`. Teil von [immobilien-stack](https://github.com/TimSchirrmacher/immobilien-stack).
+Mietanpassungsschreiben und freie Schreiben an Mieter unter `/objekte/schreiben/`. Teil von [immobilien-stack](https://github.com/TimSchirrmacher/immobilien-stack).
 
-Fünf Arten, jede mit eigener LaTeX-Vorlage:
+Sieben Arten, jede mit eigener LaTeX-Vorlage:
 
 - **Staffelmiete** (§ 557a BGB): Erinnerung an die nächste Staffel. Die Erhöhung gilt schon nach dem Vertrag; „Stufe ab“ ist eine Auswahl aus den künftigen Stufen der Eingangskontrolle und der letzten Erhöhung, vorgeschlagen die nächste; die Kaltmiete kommt aus der Sollmiete der Stufe. Ohne hinterlegte Stufen werden Monat und Kaltmiete von Hand eingetragen.
 - **Indexmiete** (§ 557b BGB): Erklärung der Anpassung mit altem und neuem Verbraucherpreisindex, Änderung in Prozent und neuer Miete. Zu zahlen ab dem übernächsten Monat nach Zugang, die Miete muss davor ein Jahr unverändert gewesen sein. Im Formular werden nur die Monate und der Zugang eingetragen: Indexwerte, neue Miete ab und neue Kaltmiete (genau nach dem Index) rechnet es selbst und bei jeder Änderung neu (htmx). Ohne amtliche Werte werden die Indexwerte von Hand eingetragen.
 - **Vergleichsmiete** (§§ 558 bis 558b BGB): Mieterhöhungsverlangen, eingetragen wird nur die Erhöhung in % (leer = die höchste zulässige: die niedrigere von Vergleichsmiete und Kappungsgrenze; die Kappungsgrenze rechnet von der Miete drei Jahre vor dem Wirksamwerden mit allen Erhöhungen seitdem, Modernisierungen außer Betracht), Begründung durch drei Vergleichswohnungen (Standard; vermietete Wohnungen aus dem eigenen Bestand lassen sich mit Anschrift, Lage, Fläche, Zimmern und Miete je m² übernehmen, eine zu niedrige Miete je m² ergibt einen Hinweis), Mietspiegel, Gutachten oder Mietdatenbank, Kappungsgrenze und Zustimmungserklärung als letzte Seite. Geschuldet ab dem dritten Monat nach Zugang, Zustimmungsfrist bis zum Ende des zweiten.
+- **Modernisierung** (§§ 559 bis 559b BGB): Erhöhung um 8 % der umlagefähigen Kosten im Jahr mit Kappungsgrenze, nur bei einem normalen Mietvertrag.
 - **Staffelvereinbarung** (§ 557a BGB): Vorschlag, einen normalen Mietvertrag einvernehmlich in eine Staffelmiete zu überführen. Anschreiben mit den Stufen und der Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Jede Stufe muss mindestens ein Jahr gelten; optional mit Ende („Staffel bis“), danach gilt wieder der normale Vertrag.
 - **Indexvereinbarung** (§ 557b BGB): ebenso für eine Indexmiete, mit Basisjahr und Ausgangswert des Verbraucherpreisindex. Die erste Anpassung geht frühestens ein Jahr nach der letzten Änderung der Miete.
+- **Freies Schreiben**: bei jedem Mietverhältnis, unabhängig von der Vertragsart, z. B. eine Ankündigung von Handwerkern. Absender, Empfänger, Anrede und Mietsache sind wie bei den anderen vorbelegt; eingetragen werden Ort (vorbelegt der Ort des Absenders), Datum, Betreff, Text und Grußformel (vorbelegt „Mit freundlichen Grüßen“, englisch „Yours sincerely“), optional Anlagen. Im Text trennen Leerzeilen Absätze, Zeilen mit „- “ werden zur Aufzählung; alle Sonderzeichen werden für LaTeX maskiert. Keine Fristen, kein Hinterlegen; gespeichert wird der Monat des Schreibens ohne Beträge.
 
 Vertragsart und Fristen: Je Mietverhältnis steht in rent-check die Vertragsart mit Zeitraum (normal, Staffel- oder Indexmiete). Danach richtet sich, was erlaubt ist: Während einer Staffel gibt es keine Erhöhung nach §§ 558 bis 559b, während einer Indexmiete keine Vergleichsmiete. Fehlt die Angabe, schätzt der Service sie aus den Anlässen der Sollmieten und warnt nur. Übersicht und Formular zeigen die Vertragsart und, wenn keine Änderung vereinbart ist, die nächste rechtliche Möglichkeit, z. B. „Vergleichsmiete: Verlangen ab 01.06.2027, wirksam ab 09/2027“ oder „Indexanpassung: Erklärung ab …“, nach einer Staffel ab ihrem Ende (`src/legal.rs`, Kopie in properties).
 
@@ -44,7 +46,7 @@ Der Service läuft als User 65532 und braucht Schreibrechte; im Stack setzt sie 
 
 ## Vorlagen
 
-Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, die den Rahmen erweitern. Jede gibt es auch auf Englisch (`rahmen.en.tex`, `index.en.tex`, …, erweitern `rahmen.en.tex`). Welche Sprache ein Schreiben hat, kommt aus dem Mietverhältnis in [rent-check](https://github.com/TimSchirrmacher/rent-check) (`contracts.language`, `de` oder `en`) und lässt sich im Formular ändern; dazu passen Anrede, Mietsache und die Zeilen der Vergleichswohnungen. Anrede und Mietsache des letzten Schreibens werden nur bei gleicher Sprache übernommen. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
+Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, `modernisierung.tex`, `frei.tex`, die den Rahmen erweitern. Jede gibt es auch auf Englisch (`rahmen.en.tex`, `index.en.tex`, …, erweitern `rahmen.en.tex`). Welche Sprache ein Schreiben hat, kommt aus dem Mietverhältnis in [rent-check](https://github.com/TimSchirrmacher/rent-check) (`contracts.language`, `de` oder `en`) und lässt sich im Formular ändern; dazu passen Anrede, Mietsache und die Zeilen der Vergleichswohnungen. Anrede und Mietsache des letzten Schreibens werden nur bei gleicher Sprache übernommen. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
 
 Syntax ([minijinja](https://docs.rs/minijinja) mit eigenen Klammern, damit sie sich nicht mit LaTeX beißen):
 
@@ -53,7 +55,7 @@ Syntax ([minijinja](https://docs.rs/minijinja) mit eigenen Klammern, damit sie s
 | `<< miete.neu\|euro >>` | Wert einsetzen |
 | `<% if klausel %> … <% else %> … <% endif %>`, `<% for x in liste %>` | Anweisungen |
 | `<# … #>` | Kommentar |
-| `<% extends "rahmen.tex" %>`, `<% block inhalt %>` | Rahmen erweitern, Blöcke `betreff`, `inhalt`, `anlagen`, `nachtrag` |
+| `<% extends "rahmen.tex" %>`, `<% block inhalt %>` | Rahmen erweitern, Blöcke `betreff`, `inhalt`, `gruss`, `anlagen`, `nachtrag` |
 
 Jeder Wert aus den Daten wird für LaTeX maskiert (`& % $ # _ { } ~ ^ \ "`), Text in der Vorlage selbst nicht. Anweisungen am besten auf eine eigene Zeile: Steht `<% … %>` am Ende einer Zeile mit Text, entfällt der Zeilenumbruch danach. `<<` und `>>` im LaTeX-Text (Guillemets) gehen nicht, dafür „…“ oder `\flqq`/`\frqq`.
 
@@ -71,14 +73,17 @@ Filter:
 In englischen Schreiben (`sprache` = `en`) schreiben dieselben Filter englisch: `\euro{}1,234.56`, `1,234.56`, `121.4`, `5.28 %`, `72.5 m²`, `1 March 2027` (auch bei `datum`), `March 2027`.
 | `zeilen` | Text mit Zeilenumbrüchen → Zeilen mit `\\` |
 | `absaetze` | Leerzeilen trennen Absätze |
+| `text` | freier Text: Leerzeilen trennen Absätze, Zeilenumbrüche bleiben, Zeilen mit „- “ werden zur Aufzählung (`itemize`) |
 
 Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 | Variable | Inhalt |
 |---|---|
-| `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung` oder `indexvereinbarung` |
+| `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung`, `indexvereinbarung`, `modernisierung` oder `frei` |
 | `datum`, `zugang`, `ab` | Datum des Schreibens, Zugang beim Mieter, erster Tag der neuen Miete |
-| `empfaenger`, `anrede`, `mietsache` | wie im Formular |
+| `ort` | Ort vor dem Datum: beim freien Schreiben aus dem Formular, sonst der Ort des Absenders |
+| `empfaenger`, `anrede`, `mietsache` | wie im Formular; `mietsache` steht unter dem Betreff und kann beim freien Schreiben leer sein |
+| `betreff`, `freitext`, `gruss` | freies Schreiben: Betreff, Text (mit Filter `text`) und Grußformel. Es gibt dort kein `miete` |
 | `vertrag_vom`, `klausel`, `zusatz`, `anlagen` | optional; `anlagen` ist eine Liste. `vertrag_vom` und `klausel` schlägt das Formular aus den Angaben des Mietverhältnisses in rent-check vor |
 | `mieter`, `einheit`, `objekt` | aus Eingangskontrolle und Stammdaten |
 | `letzte_aenderung` | seit wann die Kaltmiete unverändert ist |

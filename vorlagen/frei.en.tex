@@ -1,0 +1,9 @@
+<% extends "rahmen.en.tex" %>
+<# Free-form letter to the tenant, in English: subject, text and closing come from the form.
+   Blank lines separate paragraphs, lines starting with "- " become a list (filter text).
+   The line below the subject is the rented property, it is left out when empty. #>
+<% block betreff %><< betreff >><% endblock %>
+<% block inhalt %>
+<< freitext|text >>
+<% endblock %>
+<% block gruss %><< gruss >><% endblock %>

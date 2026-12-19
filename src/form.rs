@@ -25,19 +25,22 @@ pub enum Kind {
     IndexAgreement,
     /// Mieterhöhung nach Modernisierung (§§ 559, 559b BGB)
     Modernization,
+    /// Freies Schreiben an den Mieter mit eigenem Betreff und Text, ohne Miete
+    Free,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Graduated,
         Kind::Index,
         Kind::Comparable,
         Kind::Modernization,
         Kind::GraduatedAgreement,
         Kind::IndexAgreement,
+        Kind::Free,
     ];
 
-    /// Aus der Adresse: staffel, index, vergleich, staffelvereinbarung, indexvereinbarung
+    /// Aus der Adresse: staffel, index, vergleich, staffelvereinbarung, indexvereinbarung, frei
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.slug() == slug)
     }
@@ -55,6 +58,7 @@ impl Kind {
             Self::GraduatedAgreement => "staffelvereinbarung",
             Self::IndexAgreement => "indexvereinbarung",
             Self::Modernization => "modernisierung",
+            Self::Free => "frei",
         }
     }
 
@@ -67,6 +71,7 @@ impl Kind {
             Self::GraduatedAgreement => "graduated_agreement",
             Self::IndexAgreement => "index_agreement",
             Self::Modernization => "modernization",
+            Self::Free => "free",
         }
     }
 
@@ -77,13 +82,19 @@ impl Kind {
             Self::Index | Self::IndexAgreement => "index",
             Self::Comparable => "comparable",
             Self::Modernization => "modernization",
+            // Ein freies Schreiben trägt nichts ein
+            Self::Free => "other",
         }
     }
 
     /// Ob die Art zur Vertragsart (standard, graduated, index) passt: bei einer Staffelmiete nur
     /// die Erinnerung an die nächste Stufe, bei einer Indexmiete nur die Anpassung, sonst die
-    /// Vergleichsmiete, die Modernisierung und die Vereinbarungen einer Staffel- oder Indexmiete
+    /// Vergleichsmiete, die Modernisierung und die Vereinbarungen einer Staffel- oder Indexmiete.
+    /// Ein freies Schreiben geht immer.
     pub fn allowed(self, term_kind: &str) -> bool {
+        if self == Self::Free {
+            return true;
+        }
         match term_kind {
             // Während einer Staffelmiete ist die Modernisierungsumlage ausgeschlossen
             // (§ 557a Abs. 2 BGB). Bei einer Indexmiete ginge sie nur für gesetzlich
@@ -120,6 +131,7 @@ impl Kind {
             Self::GraduatedAgreement => "Staffelvereinbarung",
             Self::IndexAgreement => "Indexvereinbarung",
             Self::Modernization => "Modernisierung",
+            Self::Free => "Freies Schreiben",
         }
     }
 
@@ -140,6 +152,7 @@ impl Kind {
             Self::GraduatedAgreement => "staffelvereinbarung.tex",
             Self::IndexAgreement => "indexvereinbarung.tex",
             Self::Modernization => "modernisierung.tex",
+            Self::Free => "frei.tex",
         }
     }
 
@@ -151,6 +164,17 @@ impl Kind {
     /// Die Fristen hängen am Zugang beim Mieter
     pub fn needs_receipt(self) -> bool {
         matches!(self, Self::Index | Self::Comparable | Self::Modernization)
+    }
+
+    /// Ob „Hinterlegen“ etwas in die Eingangskontrolle einträgt: nicht bei der Erinnerung an
+    /// eine Stufe, die schon dort steht, und nicht bei einem freien Schreiben
+    pub fn records(self) -> bool {
+        !matches!(self, Self::Graduated | Self::Free)
+    }
+
+    /// Mit Miete: alle außer dem freien Schreiben
+    pub fn has_rent(self) -> bool {
+        self != Self::Free
     }
 }
 
@@ -231,6 +255,14 @@ pub struct Input {
     pub mod_angekuendigt_betrag: String,
     /// Gewünschte Erhöhung je Monat, leer = höchstens mögliche
     pub mod_erhoehung: String,
+    // Freies Schreiben
+    /// Ort vor dem Datum, leer = Ort des Absenders
+    pub ort: String,
+    pub betreff: String,
+    /// Text des Schreibens: Leerzeilen trennen Absätze, Zeilen mit „- “ sind eine Aufzählung
+    pub freitext: String,
+    /// Grußformel, leer = „Mit freundlichen Grüßen“
+    pub gruss: String,
 }
 
 impl Input {
@@ -294,7 +326,7 @@ impl Input {
             datum: today.iso(),
             zugang: today.add_days(3).iso(),
             // Eine Vereinbarung gilt erst mit der Unterschrift des Mieters
-            hinterlegen: if kind.is_agreement() || kind == Kind::Graduated {
+            hinterlegen: if kind.is_agreement() || !kind.records() {
                 String::new()
             } else {
                 "ja".into()
@@ -315,7 +347,10 @@ impl Input {
             // Eine selbst geschriebene Anrede bleibt, die allgemeine nicht
             if last.language() == input.language() && !is_generic_greeting(&last.anrede) {
                 input.anrede.clone_from(&last.anrede);
-                input.mietsache.clone_from(&last.mietsache);
+                // Ein freies Schreiben kann ohne Mietsache sein
+                if !last.mietsache.trim().is_empty() {
+                    input.mietsache.clone_from(&last.mietsache);
+                }
             }
             input.vertrag_vom.clone_from(&last.vertrag_vom);
         }
@@ -355,7 +390,8 @@ impl Input {
                 Kind::Graduated
                 | Kind::GraduatedAgreement
                 | Kind::IndexAgreement
-                | Kind::Modernization => {}
+                | Kind::Modernization
+                | Kind::Free => {}
             }
         }
         // Stammdaten des Mietverhältnisses gehen dem letzten Schreiben vor
@@ -411,6 +447,9 @@ impl Input {
             Kind::Modernization => {
                 input.mod_angekuendigt = "ja".into();
             }
+            Kind::Free => {
+                input.gruss = default_closing(&contract.language).into();
+            }
             Kind::IndexAgreement => {
                 input.ab = month.add_months(1).iso_month();
                 // Ausgangswert: der zuletzt veröffentlichte Monat
@@ -442,6 +481,29 @@ impl Input {
             }
         }
         input
+    }
+}
+
+/// Grußformel, wenn keine eigene eingetragen ist
+fn default_closing(language: &str) -> &'static str {
+    if language == "en" {
+        "Yours sincerely"
+    } else {
+        "Mit freundlichen Grüßen"
+    }
+}
+
+/// Die Grußformel des freien Schreibens: eine eigene bleibt, die allgemeine folgt der Sprache
+fn closing(input: &Input) -> String {
+    let text = input.gruss.trim();
+    if text.is_empty()
+        || ["de", "en"]
+            .iter()
+            .any(|lang| text == default_closing(lang))
+    {
+        default_closing(input.language()).to_owned()
+    } else {
+        text.to_owned()
     }
 }
 
@@ -612,9 +674,15 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         check.error("Die Anschrift hat mehr als 8 Zeilen.");
     }
     check.text(&input.anrede, "Anrede");
-    check.text(&input.mietsache, "Mietsache");
+    // Beim freien Schreiben ist die Zeile unter dem Betreff freiwillig
+    if kind.has_rent() {
+        check.text(&input.mietsache, "Mietsache");
+    }
     let date = check.date(&input.datum, "Datum des Schreibens", true);
     let contract_date = check.date(&input.vertrag_vom, "Mietvertrag vom", false);
+    if kind == Kind::Free {
+        return free(check, input, contract, sender, date, contract_date);
+    }
     let receipt = if !kind.needs_receipt() {
         None
     } else {
@@ -646,6 +714,8 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let effective = match kind {
         Kind::Graduated | Kind::IndexAgreement => chosen,
         Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
+        // Oben schon fertig, siehe free()
+        Kind::Free => None,
         Kind::Index | Kind::Comparable | Kind::Modernization => receipt.map(|receipt| {
             let earliest = match kind {
                 Kind::Index => legal::index_effective(receipt),
@@ -720,6 +790,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         "sprache": language,
         "art": kind.slug(),
         "datum": date.iso(),
+        "ort": sender.city.trim(),
         "zugang": iso(receipt),
         "ab": effective.iso(),
         "empfaenger": input.empfaenger.trim(),
@@ -793,6 +864,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             date,
             &mut context,
         ),
+        Kind::Free => (None, String::new()),
     };
     let Some(new_base) = new_base else {
         return finish(check, None);
@@ -896,6 +968,71 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         new_base,
         prepayment,
         note,
+        context,
+    };
+    finish(check, Some(draft))
+}
+
+/// Freies Schreiben: Betreff, Text und Gruß, ohne Miete und ohne Fristen. Der Entwurf
+/// speichert keine Beträge, als Monat den des Schreibens.
+fn free(
+    mut check: Check,
+    input: &Input,
+    contract: &Contract,
+    sender: &Sender,
+    date: Option<Date>,
+    contract_date: Option<Date>,
+) -> Outcome {
+    let subject = check.text(&input.betreff, "Betreff");
+    if subject.chars().count() > 200 {
+        check.error("Der Betreff hat mehr als 200 Zeichen.");
+    }
+    let text = check.text(&input.freitext, "Text des Schreibens");
+    let Some(date) = date else {
+        return finish(check, None);
+    };
+    let place = match input.ort.trim() {
+        "" => sender.city.trim().to_owned(),
+        place => place.to_owned(),
+    };
+    check.fact("Betreff", subject.clone());
+    check.fact(
+        "Ort und Datum",
+        if place.is_empty() {
+            date.to_string()
+        } else {
+            format!("{place}, {date}")
+        },
+    );
+    let context = json!({
+        "sprache": input.language(),
+        "art": Kind::Free.slug(),
+        "datum": date.iso(),
+        "ort": place,
+        "zugang": "",
+        "ab": date.first_of_month().iso(),
+        "empfaenger": input.empfaenger.trim(),
+        "anrede": input.anrede.trim(),
+        "mietsache": input.mietsache.trim(),
+        "vertrag_vom": iso(contract_date),
+        "klausel": "",
+        "zusatz": "",
+        "anlagen": lines(&input.anlagen),
+        "mieter": contract.tenant,
+        "einheit": contract.unit,
+        "objekt": contract.property,
+        "absender": sender.context(),
+        "betreff": subject,
+        "freitext": text,
+        "gruss": closing(input),
+    });
+    let draft = Draft {
+        date,
+        effective: date.first_of_month(),
+        old_base: 0,
+        new_base: 0,
+        prepayment: 0,
+        note: String::new(),
         context,
     };
     finish(check, Some(draft))
@@ -2166,6 +2303,8 @@ impl Draft {
                 });
                 entries.index_base = Date::parse_month(&input.index_alt_monat);
             }
+            // Trägt nichts ein, siehe Kind::records
+            Kind::Free => {}
             Kind::Graduated | Kind::Index | Kind::Comparable | Kind::Modernization => {
                 entries.amounts.push(NewAmount {
                     from: self.effective,
@@ -2397,6 +2536,14 @@ pub mod sample {
                 input.mod_instandhaltung = "12000".into();
                 input.mod_drittmittel = "6000".into();
                 input.mod_flaeche_gesamt = "300".into();
+            }
+            Kind::Free => {
+                input.betreff = "Wartung der Heizung am 20. Januar 2027".into();
+                input.freitext = "am Mittwoch, dem 20.01.2027, wartet die Firma Muster & Söhne \
+                    die Heizung.\nBitte ermöglichen Sie zwischen 8 und 12 Uhr den Zugang.\n\n\
+                    Bitte denken Sie an:\n- den Zugang zum Keller\n- [100 %] freie Heizkörper \
+                    #1\n\n[Vielen] Dank! {} $ ~ ^ \\ _"
+                    .into();
             }
         }
         input
@@ -2876,6 +3023,74 @@ mod tests {
     }
 
     #[test]
+    fn free_letter_for_every_contract() {
+        for term in ["standard", "graduated", "index"] {
+            assert!(Kind::Free.allowed(term));
+            assert!(
+                Kind::choices(term)
+                    .iter()
+                    .any(|(slug, _, allowed)| *slug == "frei" && *allowed)
+            );
+        }
+        assert!(!Kind::Free.records() && !Kind::Free.has_rent());
+        let input = sample::input(Kind::Free);
+        assert!(input.hinterlegen.is_empty());
+        assert_eq!(input.gruss, "Mit freundlichen Grüßen");
+
+        // Ohne Sollmieten, ohne Mietsache und mit eigener Grußformel
+        let mut contract = sample::contract();
+        contract.history.amounts.clear();
+        let mut input = sample::input(Kind::Free);
+        input.mietsache = String::new();
+        input.gruss = "Viele Grüße".into();
+        let outcome = evaluate(Kind::Free, &input, &contract, &sample::sender());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(
+            (draft.old_base, draft.new_base, draft.prepayment),
+            (0, 0, 0)
+        );
+        assert_eq!(draft.effective, Date::parse("2026-12-01").unwrap());
+        assert_eq!(draft.context["gruss"], "Viele Grüße");
+        assert_eq!(draft.context["ort"], "Beispielstadt");
+        assert!(
+            draft
+                .entries(Kind::Free, &input, &contract.history)
+                .amounts
+                .is_empty()
+        );
+
+        // Englisch: der allgemeine Gruß folgt der Sprache, Ort von Hand
+        let outcome = run(Kind::Free, |input| {
+            input.sprache = "en".into();
+            input.ort = "Hamburg".into();
+        });
+        let context = outcome.draft.unwrap().context;
+        assert_eq!(context["gruss"], "Yours sincerely");
+        assert_eq!(context["ort"], "Hamburg");
+
+        // Ein freies Schreiben ohne Mietsache leert sie im nächsten Schreiben nicht
+        let free = Input {
+            mietsache: String::new(),
+            anrede: "Liebe Erika, lieber Max,".into(),
+            ..sample::input(Kind::Free)
+        };
+        let next = Input::prefill(Kind::Comparable, &sample::contract(), Some(&free), None);
+        assert_eq!(next.anrede, "Liebe Erika, lieber Max,");
+        assert!(!next.mietsache.is_empty());
+
+        let outcome = run(Kind::Free, |input| {
+            input.betreff = " ".into();
+            input.freitext = String::new();
+        });
+        assert!(outcome.draft.is_none());
+        assert_eq!(
+            outcome.errors,
+            ["Betreff fehlt.", "Text des Schreibens fehlt."]
+        );
+    }
+
+    #[test]
     fn builtin_templates_render() {
         let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
         for (language, closing) in [("de", "Mit freundlichen"), ("en", "Yours sincerely")] {
@@ -2890,6 +3105,10 @@ mod tests {
                 assert!(tex.contains(r"\begin{letter}"));
                 assert!(tex.contains(r"Erika \& Max Mustermann"));
                 assert!(tex.contains(closing), "{template}");
+                if kind == Kind::Free {
+                    assert!(tex.contains(r"\item{} den Zugang zum Keller"), "{tex}");
+                    assert!(tex.contains(r"Muster \& Söhne"), "{tex}");
+                }
             }
         }
     }

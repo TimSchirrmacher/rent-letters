@@ -1,0 +1,9 @@
+<% extends "rahmen.tex" %>
+<# Freies Schreiben an den Mieter: Betreff, Text und Grußformel kommen aus dem Formular.
+   Im Text trennen Leerzeilen Absätze, Zeilen mit „- “ am Anfang werden zur Aufzählung
+   (Filter text). Die Zeile unter dem Betreff ist die Mietsache, leer entfällt sie. #>
+<% block betreff %><< betreff >><% endblock %>
+<% block inhalt %>
+<< freitext|text >>
+<% endblock %>
+<% block gruss %><< gruss >><% endblock %>

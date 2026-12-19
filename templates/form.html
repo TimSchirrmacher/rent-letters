@@ -3,7 +3,7 @@
 {% block content %}
 <div class="toolbar">
   <div>
-    <h1>{{ label }}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "staffel" %}Keine Mieterhöhung: Die Stufen einer Staffelmiete sind schon im Mietvertrag vereinbart und gelten von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur an die nächste Stufe. Vorgeschlagen ist die nächste Stufe aus der Eingangskontrolle.{% else if art == "index" %}Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).{% else if art == "staffelvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Staffelmiete (§ 557a BGB): Die Kaltmiete steigt zu festen Terminen um feste Beträge, jede Stufe gilt mindestens ein Jahr. Solange sind Erhöhungen auf die Vergleichsmiete und nach Modernisierung ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Vertragsart und die Stufen als Sollmieten in die Eingangskontrolle ein.</span>{% else if art == "indexvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Indexmiete (§ 557b BGB): Die Kaltmiete folgt dem Verbraucherpreisindex, angepasst wird höchstens einmal im Jahr. Erhöhungen auf die Vergleichsmiete sind dann ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Indexmiete als Vertragsart in die Eingangskontrolle ein.</span>{% else if art == "modernisierung" %}<span>Nach einer Modernisierung darf die jährliche Miete um 8 % der für die Wohnung aufgewendeten Kosten steigen (§ 559 BGB). Abgezogen werden Kosten für ohnehin fällige Erhaltung und Drittmittel wie Zuschüsse (§ 559a BGB); Kosten für mehrere Wohnungen werden angemessen verteilt, hier nach Wohnfläche.</span><span>Kappung: in sechs Jahren höchstens 3 € je m² im Monat, bei einer Miete unter 7 €/m² höchstens 2 €/m² (§ 559 Abs. 3a BGB). Die neue Miete gilt ab dem dritten Monat nach Zugang, ohne Ankündigung nach § 555c BGB sechs Monate später (§ 559b BGB). Nur bei einem normalen Mietvertrag, bei Staffel- und Indexmiete nicht wählbar.</span>{% else %}Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).{% endif %}</span></span> <span class="muted">· {{ tenant }}</span></h1>
+    <h1>{{ label }}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "staffel" %}Keine Mieterhöhung: Die Stufen einer Staffelmiete sind schon im Mietvertrag vereinbart und gelten von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur an die nächste Stufe. Vorgeschlagen ist die nächste Stufe aus der Eingangskontrolle.{% else if art == "index" %}Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).{% else if art == "staffelvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Staffelmiete (§ 557a BGB): Die Kaltmiete steigt zu festen Terminen um feste Beträge, jede Stufe gilt mindestens ein Jahr. Solange sind Erhöhungen auf die Vergleichsmiete und nach Modernisierung ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Vertragsart und die Stufen als Sollmieten in die Eingangskontrolle ein.</span>{% else if art == "indexvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Indexmiete (§ 557b BGB): Die Kaltmiete folgt dem Verbraucherpreisindex, angepasst wird höchstens einmal im Jahr. Erhöhungen auf die Vergleichsmiete sind dann ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Indexmiete als Vertragsart in die Eingangskontrolle ein.</span>{% else if art == "frei" %}<span>Ein Schreiben mit eigenem Betreff und Text, z. B. eine Ankündigung von Handwerkern oder eine Mitteilung zum Haus. Absender, Empfänger und Anrede sind wie bei den anderen Schreiben vorbelegt.</span><span>Es geht bei jeder Vertragsart, prüft keine Fristen und trägt nichts in die Eingangskontrolle ein.</span>{% else if art == "modernisierung" %}<span>Nach einer Modernisierung darf die jährliche Miete um 8 % der für die Wohnung aufgewendeten Kosten steigen (§ 559 BGB). Abgezogen werden Kosten für ohnehin fällige Erhaltung und Drittmittel wie Zuschüsse (§ 559a BGB); Kosten für mehrere Wohnungen werden angemessen verteilt, hier nach Wohnfläche.</span><span>Kappung: in sechs Jahren höchstens 3 € je m² im Monat, bei einer Miete unter 7 €/m² höchstens 2 €/m² (§ 559 Abs. 3a BGB). Die neue Miete gilt ab dem dritten Monat nach Zugang, ohne Ankündigung nach § 555c BGB sechs Monate später (§ 559b BGB). Nur bei einem normalen Mietvertrag, bei Staffel- und Indexmiete nicht wählbar.</span>{% else %}Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).{% endif %}</span></span> <span class="muted">· {{ tenant }}</span></h1>
     {% if !unit.is_empty() %}<div class="muted">{{ unit }}{% if !property.is_empty() %} · {{ property }}{% endif %}</div>{% endif %}
   </div>
   <div class="actions">
@@ -18,7 +18,7 @@
 {% endif %}
 
 {% include "errors.html" %}
-{% if !term.is_empty() || !possible.is_empty() %}
+{% if art != "frei" && (!term.is_empty() || !possible.is_empty()) %}
 <div class="panel">
   <dl class="facts">
     <dt>Vertragsart</dt><dd>{% if term.is_empty() %}normaler Mietvertrag{% else %}{{ term }}{% endif %} <a class="small" href="/eingang/vertraege/{{ contract_id }}#vertragsart">ändern</a></dd>
@@ -57,24 +57,45 @@
     <div class="fields">
       <label class="wide">Empfänger mit Anschrift, eine Zeile je Zeile im Fenster <textarea name="empfaenger" rows="4" required>{{ input.empfaenger }}</textarea></label>
       <label class="wide">Anrede <input name="anrede" value="{{ input.anrede }}" maxlength="200" required></label>
+      {% if art == "frei" %}
+      <label class="wide"><span>Mietsache unter dem Betreff (optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Steht als zweite Zeile unter dem Betreff. Leer: das Schreiben hat nur den Betreff.</span></span></span><input name="mietsache" value="{{ input.mietsache }}" maxlength="300"></label>
+      {% else %}
       <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
+      {% endif %}
       <label><span>Sprache<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vorgeschlagen ist die Sprache des Mietverhältnisses in der Eingangskontrolle. Englische Schreiben nutzen die Vorlagen *.en.tex; Anrede und Mietsache bitte passend eintragen.</span></span></span>
         <select name="sprache">
           <option value="de"{% if input.sprache != "en" %} selected{% endif %}>Deutsch</option>
           <option value="en"{% if input.sprache == "en" %} selected{% endif %}>Englisch</option>
         </select>
       </label>
+      {% if art == "frei" %}
+      <label><span>Ort<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Steht vor dem Datum. Vorgeschlagen ist der Ort des Absenders, leer ebenso.</span></span></span><input name="ort" value="{{ input.ort }}" maxlength="100"></label>
+      {% endif %}
       <label>Datum des Schreibens <input name="datum" value="{{ input.datum|de }}" required data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
       {% if art == "index" || art == "vergleich" || art == "modernisierung" %}
       <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input name="zugang" value="{{ input.zugang|de }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% else if art == "vergleich" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"{% endif %} data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
       {% endif %}
+      {% if art == "frei" %}
+      <input type="hidden" name="vertrag_vom" value="{{ input.vertrag_vom }}">
+      {% else %}
       <label>Mietvertrag vom <input name="vertrag_vom" value="{{ input.vertrag_vom|de }}" data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+      {% endif %}
       {% if art == "staffel" || art == "index" %}
       <label>Klausel im Vertrag <input name="klausel" value="{{ input.klausel }}" placeholder="z. B. § 4 Abs. 2" maxlength="100"></label>
       {% endif %}
     </div>
   </fieldset>
 
+  {% if art == "frei" %}
+  <fieldset>
+    <legend>Inhalt</legend>
+    <div class="fields">
+      <label class="wide">Betreff <input name="betreff" value="{{ input.betreff }}" maxlength="200" required></label>
+      <label class="wide"><span>Text<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Der Text nach der Anrede. Eine Leerzeile beginnt einen neuen Absatz, ein einfacher Zeilenumbruch bleibt ein Umbruch.</span><span>Zeilen, die mit „- “ beginnen, werden zur Aufzählung. Sonderzeichen wie %, &amp;, $ oder # erscheinen so, wie sie hier stehen.</span></span></span></span><textarea name="freitext" rows="12" required>{{ input.freitext }}</textarea></label>
+      <label class="wide"><span>Grußformel<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vor der Unterschrift. Leer oder „Mit freundlichen Grüßen“: der übliche Gruß in der Sprache des Schreibens.</span></span></span><input name="gruss" value="{{ input.gruss }}" maxlength="200"></label>
+    </div>
+  </fieldset>
+  {% else %}
   <fieldset>
     <legend>{% if art == "staffelvereinbarung" || art == "indexvereinbarung" %}Vereinbarung{% else if art == "staffel" %}Bereits vereinbarte Stufe{% else %}Neue Miete{% endif %}</legend>
     <div class="fields">
@@ -173,6 +194,7 @@
     {% endif %}
     </div>
   </fieldset>
+  {% endif %}
 
   {% if art == "vergleich" %}
   <fieldset>
@@ -242,9 +264,11 @@
 
   <fieldset>
     <legend>Zusätze</legend>
+    {% if art != "frei" %}
     <label>Eigener Absatz vor dem Gruß (optional) <textarea name="zusatz" rows="3">{{ input.zusatz }}</textarea></label>
+    {% endif %}
     <label>Anlagen, eine je Zeile{% if art == "vergleich" %} (die Zustimmungserklärung ist immer dabei){% else if art == "staffelvereinbarung" || art == "indexvereinbarung" %} (die Vereinbarung ist immer dabei){% endif %} <textarea name="anlagen" rows="2">{{ input.anlagen }}</textarea></label>
-    {% if art != "staffel" %}
+    {% if art != "staffel" && art != "frei" %}
     <div class="option">
       <label class="check"><input type="checkbox" name="hinterlegen" value="ja"{% if input.hinterlegen == "ja" %} checked{% endif %}> {% if art == "staffelvereinbarung" %}Staffelmiete und Stufen{% else if art == "indexvereinbarung" %}Indexmiete als Vertragsart{% else %}Neue Kaltmiete{% endif %} in der Eingangskontrolle hinterlegen</label>
       {% if art != "staffel" && art != "index" %}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "vergleich" %}Geschuldet ist die neue Miete erst mit der Zustimmung. Stimmt der Mieter nicht zu, die Sollmiete in der Eingangskontrolle wieder löschen.{% else %}Die Vereinbarung gilt erst mit der Unterschrift des Mieters. Hinterlegen lässt sie sich auch später auf der Seite des Schreibens.{% endif %}</span></span>{% endif %}
@@ -259,6 +283,7 @@
   </div>
 </form>
 
+{% if art != "frei" %}
 <h2>Sollmieten in der Eingangskontrolle</h2>
 <div class="table-wrap">
 <table>
@@ -271,4 +296,5 @@
   </tbody>
 </table>
 </div>
+{% endif %}
 {% endblock %}

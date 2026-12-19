@@ -126,6 +126,9 @@ struct LetterRow {
     automatic: bool,
     /// „bis 28.12.2026 zustellen“, leer ohne Frist
     send_by: String,
+    /// Freies Schreiben: ohne Miete, mit Betreff
+    free: bool,
+    subject: String,
 }
 
 #[derive(Template)]
@@ -295,6 +298,8 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                 new: euro(letter.new_base),
                 recorded: letter.recorded,
                 reminder: letter.kind == Kind::Graduated,
+                free: !letter.kind.has_rent(),
+                subject: letter.inputs.betreff.trim().to_owned(),
                 automatic: letter.automatic,
                 send_by: letter
                     .send_by
@@ -384,9 +389,12 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             "hinterlegt",
             "datei",
             "vertrag_id",
+            "betreff",
         ],
     );
     for letter in load_letters(&**db, None).await? {
+        // Ein freies Schreiben hat keine Miete
+        let money = |cents: i64| Cell::Money(letter.kind.has_rent().then_some(cents));
         table.rows.push(vec![
             Cell::Int(Some(letter.id.into())),
             Cell::Text(Some(letter.kind.label().into())),
@@ -394,13 +402,14 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             Cell::Text(Some(letter.unit)),
             Cell::Text(Some(letter.property)),
             Cell::Text(Some(letter.date.iso())),
-            Cell::Text(Some(letter.effective.iso())),
-            Cell::Money(Some(letter.old_base)),
-            Cell::Money(Some(letter.new_base)),
-            Cell::Money(Some(letter.prepayment)),
+            Cell::Text(letter.kind.has_rent().then(|| letter.effective.iso())),
+            money(letter.old_base),
+            money(letter.new_base),
+            money(letter.prepayment),
             Cell::Text(Some(if letter.recorded { "ja" } else { "nein" }.into())),
             Cell::Text(Some(format!("{}.pdf", letter.file))),
             Cell::Int(Some(letter.contract_id.into())),
+            Cell::Text(Some(letter.inputs.betreff.trim().to_owned())),
         ]);
     }
     table.download(&query.format)
@@ -744,8 +753,11 @@ async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) ->
             letter.kind == kind || (kind == Kind::Index && letter.kind == Kind::IndexAgreement)
         })
         .map(|letter| (letter.kind, &letter.inputs));
-    let input = Input::prefill(kind, &contract, last, last_same_kind);
+    let mut input = Input::prefill(kind, &contract, last, last_same_kind);
     let sender = contract::sender(&**db).await?;
+    if kind == Kind::Free {
+        input.ort = sender.city.trim().to_owned();
+    }
     form_page(kind, &contract, input, None, None, sender.is_complete())
 }
 
@@ -846,12 +858,12 @@ async fn submit(
 }
 
 /// Bis dann soll ein Schreiben beim Mieter sein: bei Index und Vergleichsmiete der Zugang,
-/// bei einer Staffel ein Monat vor der Stufe, bei Vereinbarungen keine Frist
+/// bei einer Staffel ein Monat vor der Stufe, bei Vereinbarungen und freien Schreiben keine Frist
 fn send_by(kind: Kind, input: &Input, effective: Date) -> Option<Date> {
     match kind {
         Kind::Index | Kind::Comparable | Kind::Modernization => Date::parse(&input.zugang),
         Kind::Graduated => Some(effective.add_months(-1)),
-        Kind::GraduatedAgreement | Kind::IndexAgreement => None,
+        Kind::GraduatedAgreement | Kind::IndexAgreement | Kind::Free => None,
     }
 }
 
@@ -890,7 +902,7 @@ pub(crate) async fn produce(
     let inputs = serde_json::to_value(input)?;
     // Die Stufe einer Staffelmiete steht schon in der Eingangskontrolle, die Erinnerung trägt
     // nichts ein
-    let record = input.record() && kind != Kind::Graduated;
+    let record = input.record() && kind.records();
     let send_by = send_by(kind, input, draft.effective).map(Date::iso);
     let tx = db.transaction().await?;
     let params = (
@@ -1152,6 +1164,9 @@ struct LetterPage {
     agreement: bool,
     /// Stufen einer Staffelvereinbarung: Monat, Kaltmiete
     steps: Vec<(String, String)>,
+    /// Freies Schreiben: ohne Miete und ohne Eingangskontrolle
+    free: bool,
+    subject: String,
 }
 
 async fn letter_page(
@@ -1194,6 +1209,8 @@ async fn letter_page(
         created: letter.created,
         updated: letter.updated,
         agreement: letter.kind.is_agreement(),
+        free: !letter.kind.has_rent(),
+        subject: letter.inputs.betreff.trim().to_owned(),
         steps: form::parse_steps(&letter.inputs.staffeln)
             .unwrap_or_default()
             .into_iter()
@@ -1268,7 +1285,7 @@ async fn tex(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
 async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
     let mut db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
-    if letter.kind == Kind::Graduated {
+    if !letter.kind.records() {
         return Ok(Redirect::to(&format!("{BASE}/{id}")).into_response());
     }
     let draft = Draft {

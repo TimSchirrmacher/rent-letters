@@ -17,7 +17,7 @@ pub struct Template {
     source: &'static str,
 }
 
-pub const TEMPLATES: [Template; 14] = [
+pub const TEMPLATES: [Template; 16] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -54,6 +54,11 @@ pub const TEMPLATES: [Template; 14] = [
         source: include_str!("../vorlagen/modernisierung.tex"),
     },
     Template {
+        name: "frei.tex",
+        description: "Freies Schreiben mit eigenem Betreff, Text und Gruß, für jedes Mietverhältnis",
+        source: include_str!("../vorlagen/frei.tex"),
+    },
+    Template {
         name: "rahmen.en.tex",
         description: "Englisch: Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
         source: include_str!("../vorlagen/rahmen.en.tex"),
@@ -87,6 +92,11 @@ pub const TEMPLATES: [Template; 14] = [
         name: "modernisierung.en.tex",
         description: "Englisch: Mieterhöhung nach Modernisierung mit Berechnung der Kosten (§§ 559 bis 559b BGB)",
         source: include_str!("../vorlagen/modernisierung.en.tex"),
+    },
+    Template {
+        name: "frei.en.tex",
+        description: "Englisch: Freies Schreiben mit eigenem Betreff, Text und Gruß, für jedes Mietverhältnis",
+        source: include_str!("../vorlagen/frei.en.tex"),
     },
 ];
 
@@ -385,6 +395,78 @@ fn add_filters(env: &mut Environment<'static>) {
             .collect();
         safe(paragraphs.join("\n\n"))
     });
+    // Freier Text: Absätze, Zeilenumbrüche und Aufzählungen mit „- “
+    env.add_filter("text", |value: &str| safe(free_text(value)));
+}
+
+/// Marke einer Aufzählung am Zeilenanfang: „- “, „* “, „• “ oder „– “
+fn bullet(line: &str) -> Option<&str> {
+    ["- ", "* ", "• ", "– "]
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .map(str::trim)
+}
+
+/// Freier Text als LaTeX: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, Zeilen
+/// mit „- “ am Anfang werden zur Aufzählung. Alles andere wird maskiert. Umbrüche als `\\{}` und
+/// Punkte als `\item{}`, damit eine Zeile mit „[“ am Anfang kein optionales Argument wird.
+pub fn free_text(value: &str) -> String {
+    let text = value.replace("\r\n", "\n").replace('\r', "\n");
+    let mut paragraphs = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() {
+            if !current.is_empty() {
+                paragraphs.push(paragraph(&current));
+                current.clear();
+            }
+        } else {
+            current.push(line);
+        }
+    }
+    if !current.is_empty() {
+        paragraphs.push(paragraph(&current));
+    }
+    paragraphs.join("\n\n")
+}
+
+/// Ein Absatz aus Textzeilen und Aufzählungen
+fn paragraph(lines: &[&str]) -> String {
+    let mut out = String::new();
+    let mut text: Vec<String> = Vec::new();
+    let mut items: Vec<String> = Vec::new();
+    let flush_text = |out: &mut String, text: &mut Vec<String>| {
+        if !text.is_empty() {
+            out.push_str(&text.join("\\\\{}\n"));
+            out.push('\n');
+            text.clear();
+        }
+    };
+    let flush_items = |out: &mut String, items: &mut Vec<String>| {
+        if !items.is_empty() {
+            out.push_str("\\begin{itemize}\n");
+            for item in items.iter() {
+                out.push_str(&format!("\\item{{}} {item}\n"));
+            }
+            out.push_str("\\end{itemize}\n");
+            items.clear();
+        }
+    };
+    for line in lines {
+        match bullet(line) {
+            Some(item) => {
+                flush_text(&mut out, &mut text);
+                items.push(escape(item));
+            }
+            None => {
+                flush_items(&mut out, &mut items);
+                text.push(escape(line));
+            }
+        }
+    }
+    flush_text(&mut out, &mut text);
+    flush_items(&mut out, &mut items);
+    out.trim_end().to_owned()
 }
 
 #[cfg(test)]
@@ -402,6 +484,21 @@ mod tests {
             escape("z.\u{202f}B. 5\u{a0}m² a\u{200b}b \u{2212}3"),
             r"z.\,B. 5~m² ab \textminus{}3"
         );
+    }
+
+    #[test]
+    fn free_text_paragraphs_and_lists() {
+        assert_eq!(
+            free_text(
+                "Erste Zeile\r\n[zweite] & 50 %\n\n\nListe:\n- eins\n-  zwei #2\nDanach\n\n  "
+            ),
+            "Erste Zeile\\\\{}\n[zweite] \\& 50 \\%\n\nListe:\n\\begin{itemize}\n\\item{} eins\n\\item{} zwei \\#2\n\\end{itemize}\nDanach"
+        );
+        assert_eq!(
+            free_text("-5 Grad\n- \\x"),
+            "-5 Grad\n\\begin{itemize}\n\\item{} \\textbackslash{}x\n\\end{itemize}"
+        );
+        assert_eq!(free_text(" \n\n"), "");
     }
 
     #[test]

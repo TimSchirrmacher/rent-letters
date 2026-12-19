@@ -1,10 +1,10 @@
 <#
   Briefbogen aller Schreiben. staffel.tex, index.tex und vergleich.tex beginnen mit
-  extends "rahmen.tex" und füllen die Blöcke betreff, inhalt, anlagen und nachtrag.
+  extends "rahmen.tex" und füllen die Blöcke betreff, inhalt, gruss, anlagen und nachtrag.
 
   Syntax: << wert >> setzt einen Wert ein, <% if … %> … <% endif %> steuert, dies ist ein
   Kommentar. Werte aus den Daten werden für LaTeX maskiert. Filter: euro, betrag, zahl,
-  prozent, flaeche, datum, datum_lang, monat, zeilen, absaetze. Alle Variablen: README.
+  prozent, flaeche, datum, datum_lang, monat, zeilen, absaetze, text. Alle Variablen: README.
   Anweisungen am besten auf eine eigene Zeile: Steht <% … %> am Ende einer Zeile mit Text,
   entfällt der Zeilenumbruch danach, und eine Leerzeile trennt dann keinen Absatz mehr.
 #>
@@ -34,9 +34,9 @@
 \setkomavar{fromphone}{<< absender.telefon >>}
 \setkomavar{fromemail}{<< absender.email >>}
 \setkomavar{backaddress}{<< absender.name >>, << absender.strasse >>, << absender.plz >> << absender.ort >>}
-\setkomavar{place}{<< absender.ort >>}
+\setkomavar{place}{<< ort >>}
 \setkomavar{date}{<< datum|datum_lang >>}
-\setkomavar{subject}{<% block betreff %><% endblock %>\\[0.3ex]\mdseries << mietsache >>}
+\setkomavar{subject}{<% block betreff %><% endblock %><% if mietsache %>\\[0.3ex]\mdseries << mietsache >><% endif %>}
 \setkomavar{signature}{<< absender.unterschrift|zeilen >>}
 \renewcommand*{\raggedsignature}{\raggedright}
 \setkomavar{firstfoot}{%
@@ -61,7 +61,7 @@
 << zusatz|absaetze >>
 <% endif %>
 
-\closing{Mit freundlichen Grüßen}
+\closing{<% block gruss %>Mit freundlichen Grüßen<% endblock %>}
 <% block anlagen %>
 <% if anlagen %>
 \setkomavar*{enclseparator}{Anlage<% if anlagen|length > 1 %>n<% endif %>}

@@ -24,12 +24,18 @@
   {% for l in letters %}
     <tr>
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}">{{ l.date }}</a></td>
-      <td><span class="chip">{{ l.kind }}</span>{% if l.automatic %} <span class="chip off">automatisch</span>{% endif %}{% if !l.send_by.is_empty() %}<div class="muted small">{{ l.send_by }}</div>{% endif %}</td>
+      <td><span class="chip">{{ l.kind }}</span>{% if l.automatic %} <span class="chip off">automatisch</span>{% endif %}{% if !l.send_by.is_empty() %}<div class="muted small">{{ l.send_by }}</div>{% endif %}{% if l.free && !l.subject.is_empty() %}<div class="muted small">{{ l.subject }}</div>{% endif %}</td>
       <td><a href="/eingang/vertraege/{{ l.contract_id }}">{{ l.tenant }}</a></td>
       <td class="hide-sm">{{ l.unit }}{% if !l.property.is_empty() %} <span class="muted small">· {{ l.property }}</span>{% endif %}</td>
+      {% if l.free %}
+      <td class="muted">–</td>
+      <td class="num muted">–</td>
+      <td><span class="muted small">nicht nötig</span></td>
+      {% else %}
       <td class="nowrap">{{ l.effective }}</td>
       <td class="num">{{ l.old }} → <b>{{ l.new }}</b></td>
       <td>{% if l.reminder %}<span class="muted small">nicht nötig</span>{% else if l.recorded %}<span class="chip">hinterlegt</span>{% else %}<span class="chip none">nein</span>{% endif %}</td>
+      {% endif %}
       <td class="nowrap"><a href="/objekte/schreiben/{{ l.id }}/pdf">PDF</a></td>
     </tr>
   {% endfor %}
@@ -40,7 +46,7 @@
 
 {% if linked %}
 <div id="neu-block">
-<h2>Neues Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Wählbar ist nur, was zur Vertragsart passt, der Rest ist ausgegraut: bei einer Staffelmiete die Erinnerung an die nächste Stufe, bei einer Indexmiete die Anpassung, sonst die Vergleichsmiete, die Modernisierung oder eine Vereinbarung, die den normalen Mietvertrag in eine Staffel- oder Indexmiete überführt.</span><span>Die Vertragsart steht beim Mietverhältnis in der Eingangskontrolle. Ohne Eintrag gilt sie als normaler Mietvertrag, es sei denn, die Sollmieten sind als Staffel oder Index vermerkt.</span><span>„Nächste Möglichkeit“: frühester Zugang des Schreibens und frühester Monat der neuen Miete, wenn keine Änderung mehr vereinbart ist. Erhöhungen nach Modernisierung zählen dabei nicht.</span></span></span></h2>
+<h2>Neues Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Wählbar ist nur, was zur Vertragsart passt, der Rest ist ausgegraut: bei einer Staffelmiete die Erinnerung an die nächste Stufe, bei einer Indexmiete die Anpassung, sonst die Vergleichsmiete, die Modernisierung oder eine Vereinbarung, die den normalen Mietvertrag in eine Staffel- oder Indexmiete überführt. Ein freies Schreiben mit eigenem Text geht immer.</span><span>Die Vertragsart steht beim Mietverhältnis in der Eingangskontrolle. Ohne Eintrag gilt sie als normaler Mietvertrag, es sei denn, die Sollmieten sind als Staffel oder Index vermerkt.</span><span>„Nächste Möglichkeit“: frühester Zugang des Schreibens und frühester Monat der neuen Miete, wenn keine Änderung mehr vereinbart ist. Erhöhungen nach Modernisierung zählen dabei nicht.</span></span></span></h2>
 {% if properties.len() > 1 %}
 <form class="subbar" method="get" action="/objekte/schreiben/">
   <label class="inline">Objekt

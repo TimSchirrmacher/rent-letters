@@ -15,7 +15,9 @@
   <dl class="facts">
     <dt>Mieter</dt><dd><a href="/eingang/vertraege/{{ contract_id }}">{{ tenant }}</a>{% if !unit.is_empty() %} <span class="muted">· {{ unit }}{% if !property.is_empty() %}, {{ property }}{% endif %}</span>{% endif %}</dd>
     <dt>Datum</dt><dd>{{ date }}</dd>
-    {% if agreement %}
+    {% if free %}
+    <dt>Betreff</dt><dd>{{ subject }}</dd>
+    {% else if agreement %}
     <dt>Vereinbarung ab</dt><dd>{{ effective }}</dd>
     <dt>Kaltmiete bisher</dt><dd>{{ old }}</dd>
     {% if !steps.is_empty() %}<dt>Stufen</dt><dd>{% for (month, rent) in steps %}<div>ab {{ month }}: {{ rent }}</div>{% endfor %}</dd>{% endif %}
@@ -24,7 +26,9 @@
     <dt>Kaltmiete</dt><dd>{{ old }} → <b>{{ new }}</b> (+{{ increase }})</dd>
     <dt>Gesamtmiete</dt><dd>{{ total }} mit {{ prepayment }} Vorauszahlung</dd>
     {% endif %}
+    {% if !free %}
     <dt>Eingangskontrolle</dt><dd>{% if art == "staffel" %}Stufe steht schon als vereinbarte Sollmiete in der Eingangskontrolle{% else if recorded %}hinterlegt{% if !note.is_empty() %} <span class="muted">· {{ note }}</span>{% endif %}{% else %}nicht hinterlegt{% endif %}</dd>
+    {% endif %}
     <dt>Dateien</dt><dd>
       {% if has_pdf %}<a href="/objekte/schreiben/{{ id }}/pdf?download=1">PDF herunterladen</a>{% else %}<span class="muted">PDF fehlt</span>{% endif %}
       · {% if has_tex %}<a href="/objekte/schreiben/{{ id }}/tex">LaTeX herunterladen</a>{% else %}<span class="muted">LaTeX fehlt</span>{% endif %}
@@ -34,7 +38,7 @@
   </dl>
 </div>
 
-{% if !recorded && art != "staffel" %}
+{% if !recorded && art != "staffel" && !free %}
 <form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/hinterlegen">
   <button type="submit">In der Eingangskontrolle hinterlegen</button>
   <span class="hint">{% if art == "staffelvereinbarung" %}Trägt die Staffelmiete ab {{ effective }} als Vertragsart und die Stufen als Sollmieten ein, nach der Unterschrift des Mieters.{% else if art == "indexvereinbarung" %}Trägt die Indexmiete ab {{ effective }} als Vertragsart ein, nach der Unterschrift des Mieters.{% else %}Trägt {{ new }} kalt ab {{ effective }} als Sollmiete ein{% if art == "vergleich" %}, z. B. nach der Zustimmung des Mieters{% endif %}.{% endif %}</span>
@@ -44,6 +48,6 @@
 <form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/loeschen">
   <label class="check"><input type="checkbox" name="bestaetigt" value="ja"> Ja, Schreiben mit PDF und LaTeX löschen</label>
   <button class="danger" type="submit">Löschen</button>
-  <span class="hint">Eine hinterlegte Sollmiete bleibt in der Eingangskontrolle.</span>
+  {% if !free %}<span class="hint">Eine hinterlegte Sollmiete bleibt in der Eingangskontrolle.</span>{% endif %}
 </form>
 {% endblock %}

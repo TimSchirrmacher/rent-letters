@@ -33,7 +33,12 @@ impl Store {
     /// Pfad ohne Endung, z. B. "schreiben/2026/0007_2026-12-16_Indexmiete_Mustermann"
     pub fn name(id: i32, date: &str, kind: &str, tenant: &str) -> String {
         let year = date.get(..4).unwrap_or("0000");
-        format!("schreiben/{year}/{id:04}_{date}_{kind}_{}", slug(tenant))
+        // Die Art als Slug: „Freies Schreiben“ → Freies-Schreiben
+        format!(
+            "schreiben/{year}/{id:04}_{date}_{}_{}",
+            slug(kind),
+            slug(tenant)
+        )
     }
 
     fn path(&self, name: &str, extension: &str) -> Result<PathBuf> {
@@ -136,6 +141,10 @@ mod tests {
         assert_eq!(
             Store::name(7, "2026-12-16", "Indexmiete", "Müller"),
             "schreiben/2026/0007_2026-12-16_Indexmiete_Mueller"
+        );
+        assert_eq!(
+            Store::name(8, "2026-12-19", "Freies Schreiben", "Müller"),
+            "schreiben/2026/0008_2026-12-19_Freies-Schreiben_Mueller"
         );
         let store = Store::new(PathBuf::from("/data"));
         assert!(store.path("schreiben/../x", "pdf").is_err());
