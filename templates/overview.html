@@ -38,24 +38,6 @@
 </div>
 <p class="hint">Export: <a href="/objekte/schreiben/export?format=csv">CSV</a> · <a href="/objekte/schreiben/export?format=json">JSON</a>. Die Dateien liegen im Volume des Stacks unter <code>schreiben/</code>.</p>
 
-<h2>Automatische Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Die Erinnerung an die nächste Stufe einer Staffelmiete entsteht so viele Tage vor der Stufe. Die Anpassung einer Indexmiete entsteht so viele Tage vor dem letzten Zugangstag für die frühestmögliche Anpassung, mit dem zuletzt veröffentlichten Indexwert.</span><span>Geprüft wird beim Start und danach stündlich. Je Stufe und Anpassung entsteht ein Schreiben nur einmal, in die Eingangskontrolle wird nichts eingetragen: Nach dem Verschicken auf der Seite des Schreibens hinterlegen.</span></span></span></h2>
-<form class="panel automation" method="post" action="/objekte/schreiben/automatik">
-  <div class="automation-row">
-    <label class="check"><input class="toggle" type="checkbox" role="switch" name="staffel" value="ja"{% if automation.graduated %} checked{% endif %}>
-      <span class="automation-text"><strong>Staffel-Erinnerungen</strong><span class="muted small">Erinnerung an die nächste Stufe einer Staffelmiete</span></span></label>
-    <label class="lead"><input name="staffel_tage" value="{{ automation.graduated_lead_days }}" inputmode="numeric" required aria-label="Vorlauf in Tagen vor der Stufe"> Tage vor der Stufe</label>
-  </div>
-  <div class="automation-row">
-    <label class="check"><input class="toggle" type="checkbox" role="switch" name="index" value="ja"{% if automation.indexed %} checked{% endif %}>
-      <span class="automation-text"><strong>Indexanpassungen</strong><span class="muted small">Anpassung einer Indexmiete mit dem neuesten Verbraucherpreisindex</span></span></label>
-    <label class="lead"><input name="index_tage" value="{{ automation.index_lead_days }}" inputmode="numeric" required aria-label="Vorlauf in Tagen vor dem letzten Zugangstag"> Tage vor dem letzten Zugangstag</label>
-  </div>
-  <div class="automation-foot">
-    <span class="muted small">{% if automation.last_run.is_empty() %}Noch nicht gelaufen.{% else %}Letzter Lauf {{ automation.last_run }}: {{ automation.last_result }}{% endif %}</span>
-    <button type="submit">Speichern und prüfen</button>
-  </div>
-</form>
-
 {% if linked %}
 <div id="neu-block">
 <h2>Neues Schreiben<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Wählbar ist nur, was zur Vertragsart passt, der Rest ist ausgegraut: bei einer Staffelmiete die Erinnerung an die nächste Stufe, bei einer Indexmiete die Anpassung, sonst die Vergleichsmiete, die Modernisierung oder eine Vereinbarung, die den normalen Mietvertrag in eine Staffel- oder Indexmiete überführt.</span><span>Die Vertragsart steht beim Mietverhältnis in der Eingangskontrolle. Ohne Eintrag gilt sie als normaler Mietvertrag, es sei denn, die Sollmieten sind als Staffel oder Index vermerkt.</span><span>„Nächste Möglichkeit“: frühester Zugang des Schreibens und frühester Monat der neuen Miete, wenn keine Änderung mehr vereinbart ist. Erhöhungen nach Modernisierung zählen dabei nicht.</span></span></span></h2>
@@ -99,4 +81,24 @@
 </div>
 </div>
 {% endif %}
+
+<details class="automation-settings">
+<summary><span class="summary-title">Einstellungen für automatische Schreiben</span><span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Die Erinnerung an die nächste Stufe einer Staffelmiete entsteht so viele Tage vor der Stufe. Die Anpassung einer Indexmiete entsteht so viele Tage vor dem letzten Zugangstag für die frühestmögliche Anpassung, mit dem zuletzt veröffentlichten Indexwert.</span><span>Geprüft wird beim Start und danach stündlich. Je Stufe und Anpassung entsteht ein Schreiben nur einmal, in die Eingangskontrolle wird nichts eingetragen: Nach dem Verschicken auf der Seite des Schreibens hinterlegen.</span></span></span> <span class="muted small">Staffel-Erinnerungen {% if automation.graduated %}an{% else %}aus{% endif %} · Indexanpassungen {% if automation.indexed %}an{% else %}aus{% endif %}</span></summary>
+<form class="panel automation" method="post" action="/objekte/schreiben/automatik">
+  <div class="automation-row">
+    <label class="check"><input class="toggle" type="checkbox" role="switch" name="staffel" value="ja"{% if automation.graduated %} checked{% endif %}>
+      <span class="automation-text"><strong>Staffel-Erinnerungen</strong><span class="muted small">Erinnerung an die nächste Stufe einer Staffelmiete</span></span></label>
+    <label class="lead"><input name="staffel_tage" value="{{ automation.graduated_lead_days }}" inputmode="numeric" required aria-label="Vorlauf in Tagen vor der Stufe"> Tage vor der Stufe</label>
+  </div>
+  <div class="automation-row">
+    <label class="check"><input class="toggle" type="checkbox" role="switch" name="index" value="ja"{% if automation.indexed %} checked{% endif %}>
+      <span class="automation-text"><strong>Indexanpassungen</strong><span class="muted small">Anpassung einer Indexmiete mit dem neuesten Verbraucherpreisindex</span></span></label>
+    <label class="lead"><input name="index_tage" value="{{ automation.index_lead_days }}" inputmode="numeric" required aria-label="Vorlauf in Tagen vor dem letzten Zugangstag"> Tage vor dem letzten Zugangstag</label>
+  </div>
+  <div class="automation-foot">
+    <span class="muted small">{% if automation.last_run.is_empty() %}Noch nicht gelaufen.{% else %}Letzter Lauf {{ automation.last_run }}: {{ automation.last_result }}{% endif %}</span>
+    <button type="submit">Speichern und prüfen</button>
+  </div>
+</form>
+</details>
 {% endblock %}

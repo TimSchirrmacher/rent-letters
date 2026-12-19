@@ -528,6 +528,14 @@ table.composition td.part { padding-left: 14px; color: var(--muted); }
 .computed-values label.percent input { width: 140px; }
 
 /* Automatische Schreiben: je Art eine Zeile mit Schalter links und Vorlauf rechts */
+details.automation-settings { margin: 28px 0 10px; }
+details.automation-settings > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+details.automation-settings > summary .summary-title { font-size: 16px; font-weight: 600; }
+details.automation-settings[open] > summary { margin-bottom: 10px; }
+details.automation-settings > summary { list-style: none; }
+details.automation-settings > summary::-webkit-details-marker { display: none; }
+details.automation-settings > summary::before { content: "▸"; color: var(--muted); }
+details.automation-settings[open] > summary::before { content: "▾"; }
 .panel.automation { padding: 0; }
 .automation-row {
     display: flex;
