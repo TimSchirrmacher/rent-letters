@@ -124,6 +124,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.20.1 (2026-12-19)
+
+- Modernisierung bei Staffel- und Indexmiete nicht mehr wählbar (statt ausgegraut bzw. Warnhinweis) und beim Prüfen abgelehnt
+
 ### 0.20.0 (2026-12-19)
 
 - Anstehende Mietanpassungen für die Aufgaben (rent_letters.due): nächste Staffel-Erinnerung, Indexanpassung, Prüfung der Vergleichsmiete
