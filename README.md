@@ -131,6 +131,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.22.0 (2026-12-19)
+
+- Schreiben per Mail senden: PDF als Anhang über mail, Empfänger aus dem Mietvertrag, Betreff und Text änderbar; „per Mail verschickt am … an …“ in Liste und Detail, Fehler sichtbar
+
 ### 0.21.0 (2026-12-19)
 
 - Neue Art „Freies Schreiben“ für jedes Mietverhältnis: Ort, Datum, Betreff, Anrede, Text mit Absätzen und Aufzählungen, Grußformel; Vorlagen frei.tex und frei.en.tex, ohne Sollmiete und Fristen
