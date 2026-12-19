@@ -124,6 +124,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.20.0 (2026-12-19)
+
+- Anstehende Mietanpassungen für die Aufgaben (rent_letters.due): nächste Staffel-Erinnerung, Indexanpassung, Prüfung der Vergleichsmiete
+
 ### 0.19.0 (2026-12-19)
 
 - Datum und Monat in Eingabefeldern deutsch (TT.MM.JJJJ, MM/JJJJ) mit eigener Kalenderauswahl statt Browser-Datumsfeld
