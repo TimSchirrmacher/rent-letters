@@ -124,6 +124,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.20.2 (2026-12-19)
+
+- Einstellungen für automatische Schreiben stehen einklappbar am Ende der Übersicht, Schreibenliste und „Neues Schreiben“ oben
+
 ### 0.20.1 (2026-12-19)
 
 - Modernisierung bei Staffel- und Indexmiete nicht mehr wählbar (statt ausgegraut bzw. Warnhinweis) und beim Prüfen abgelehnt
