@@ -229,6 +229,34 @@ pub struct Input {
 }
 
 impl Input {
+    /// Daten und Monate aus den Eingabefeldern mit Kalender (TT.MM.JJJJ, MM/JJJJ) wie bisher
+    /// gespeichert als JJJJ-MM-TT und JJJJ-MM. Was sich nicht lesen lässt, bleibt für die
+    /// Fehlermeldung stehen.
+    pub fn normalize_dates(&mut self) {
+        for field in [
+            &mut self.datum,
+            &mut self.zugang,
+            &mut self.vertrag_vom,
+            &mut self.gutachten_vom,
+            &mut self.auskunft_vom,
+            &mut self.mod_abschluss,
+        ] {
+            if let Some(date) = Date::parse(field) {
+                *field = date.iso();
+            }
+        }
+        for field in [
+            &mut self.ab,
+            &mut self.index_alt_monat,
+            &mut self.index_neu_monat,
+            &mut self.laufzeit_bis,
+        ] {
+            if let Some(month) = Date::parse_month(field) {
+                *field = month.iso_month();
+            }
+        }
+    }
+
     pub fn record(&self) -> bool {
         self.hinterlegen == "ja"
     }
@@ -371,7 +399,7 @@ impl Input {
                 let since = contract.history.unchanged_since(month.add_months(1));
                 let first = month.add_months(2).max(since.add_months(12));
                 input.staffeln = (0..3)
-                    .map(|year| format!("{} ", first.add_months(12 * year).iso_month()))
+                    .map(|year| format!("{} ", first.add_months(12 * year).short_month()))
                     .collect::<Vec<_>>()
                     .join("\n");
             }
@@ -493,7 +521,7 @@ impl Check {
         let date = Date::parse(value);
         if date.is_none() {
             self.error(format!(
-                "{label}: „{}“ ist kein gültiges Datum.",
+                "{label}: „{}“ ist kein gültiges Datum (TT.MM.JJJJ).",
                 value.trim()
             ));
         }
@@ -510,7 +538,7 @@ impl Check {
         let month = Date::parse_month(value);
         if month.is_none() {
             self.error(format!(
-                "{label}: „{}“ ist kein gültiger Monat (JJJJ-MM).",
+                "{label}: „{}“ ist kein gültiger Monat (MM/JJJJ).",
                 value.trim()
             ));
         }
@@ -1590,7 +1618,7 @@ pub fn parse_steps(text: &str) -> Result<Vec<(Date, i64)>, Vec<String>> {
         match (month, amount) {
             (Some(month), Ok(Some(amount))) if amount > 0 => steps.push((month, amount)),
             (None, _) => errors.push(format!(
-                "Staffel „{line}“: am Anfang fehlt der Monat (JJJJ-MM)."
+                "Staffel „{line}“: am Anfang fehlt der Monat (MM/JJJJ)."
             )),
             (_, Ok(_)) => errors.push(format!("Staffel „{line}“: die Kaltmiete fehlt.")),
             (_, Err(message)) => errors.push(format!("Staffel „{line}“: {message}.")),

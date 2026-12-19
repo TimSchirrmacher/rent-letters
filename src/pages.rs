@@ -17,6 +17,7 @@ use crate::{
     contract::{self, Active, Contract, NO_ACCESS, Sender, is_missing_access},
     date::Date,
     exchange::{Cell, FormatQuery, Table},
+    filters,
     form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
     session::encode,
@@ -65,6 +66,7 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
         .route("/objekte/schreiben/health", get(web::health))
         .route("/objekte/schreiben/static/app.css", get(web::css))
+        .route("/objekte/schreiben/static/datum.js", get(web::datum))
         .route("/objekte/schreiben/static/favicon.svg", get(web::favicon))
         .route("/objekte/schreiben/static/htmx.min.js", get(web::htmx))
 }
@@ -797,6 +799,8 @@ async fn submit(
     input: Input,
     letter_id: Option<i32>,
 ) -> PageResult {
+    let mut input = input;
+    input.normalize_dates();
     let db = state.db().await?;
     let contract = load_contract(&**db, contract_id).await?;
     let sender = contract::sender(&**db).await?;

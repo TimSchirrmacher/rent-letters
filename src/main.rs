@@ -4,6 +4,7 @@ mod config;
 mod contract;
 mod date;
 mod exchange;
+mod filters;
 mod form;
 mod format;
 mod legal;
