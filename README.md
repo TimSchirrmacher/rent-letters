@@ -26,6 +26,8 @@ Die Übersicht listet alle Schreiben (Export als CSV oder JSON) und die laufende
 
 Automatische Schreiben: Der Service erzeugt die Staffel-Erinnerung selbst, eine einstellbare Zahl von Tagen vor der Stufe (Standard 60), und die Anpassung einer Indexmiete eine einstellbare Zahl von Tagen vor dem letzten Zugangstag für die frühestmögliche Anpassung (Standard 30), mit dem zuletzt veröffentlichten Indexwert und diesem Tag als Zugang. Geprüft wird eine Minute nach dem Start, danach stündlich und nach dem Speichern der Einstellungen in der Übersicht; das Ergebnis des letzten Laufs steht dort. Je Stufe bzw. Anpassung entsteht ein Schreiben nur einmal, es trägt nichts in die Eingangskontrolle ein und ist in der Liste als „automatisch“ markiert. Jedes Schreiben speichert, bis wann es beim Mieter sein soll (`send_by`); nach jeder Änderung an den Schreiben kommt `NOTIFY rent_letters_changed`.
 
+Anstehende Mietanpassungen für die Aufgaben ([tasks](https://github.com/TimSchirrmacher/tasks), [src/due.rs](src/due.rs)): Je Mietverhältnis steht in `rent_letters.due`, was als Nächstes ansteht, mit Termin, Text und Links zum Formular und zum Mietverhältnis. Staffelmiete: die Erinnerung an die nächste Stufe, fällig einen Monat vor der Stufe. Indexmiete: die frühestmögliche Anpassung (ein Jahr nach der letzten Änderung), fällig am letzten Tag für den Zugang. Normaler Vertrag und Staffel nach ihrem Ende, nur bei Wohnungen: die Prüfung einer Erhöhung bis zur Vergleichsmiete, fällig ab dem Tag, an dem das Verlangen zugehen darf (ein Jahr nach der letzten Erhöhung). Ist eine Änderung schon hinterlegt oder das passende Schreiben erzeugt, fällt die Zeile weg. Neu berechnet beim Start, alle zehn Minuten und nach dem Erzeugen oder Löschen eines Schreibens.
+
 Die Schreiben sind Vorlagen und keine Rechtsberatung; vor dem Versand bitte lesen.
 
 ## Dateien
@@ -95,7 +97,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 ## Datenbank
 
-Schema `rent_letters`, siehe [migrations/](migrations): Absender, Einstellungen der Automatik (`automation`) und die Liste der Schreiben mit allen Eingaben. Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (`INSERT` und `UPDATE` auf `rent_check.amounts` und `rent_check.terms`, dazu `DELETE` auf die Aufteilung `rent_check.amount_parts`). Den amtlichen Verbraucherpreisindex liest er über `index_reader` aus dem Schema `indices` von index-sync. Gibt es Vertragsart, Komponenten, Indexmonat oder Indexwerte noch nicht, arbeitet der Service ohne sie. Alle Rollen richtet db-init in immobilien-stack ein.
+Schema `rent_letters`, siehe [migrations/](migrations): Absender, Einstellungen der Automatik (`automation`), die Liste der Schreiben mit allen Eingaben und die anstehenden Mietanpassungen (`due`, gelesen von tasks über `rent_letters_reader`). Gelesen werden Mietverhältnisse und Sollmieten über `rent_check_reader`, Einheiten und Anschriften über `properties_reader`. Neue Sollmieten schreibt der Service über die Rolle `rent_check_amounts_writer` (`INSERT` und `UPDATE` auf `rent_check.amounts` und `rent_check.terms`, dazu `DELETE` auf die Aufteilung `rent_check.amount_parts`). Den amtlichen Verbraucherpreisindex liest er über `index_reader` aus dem Schema `indices` von index-sync. Gibt es Vertragsart, Komponenten, Indexmonat oder Indexwerte noch nicht, arbeitet der Service ohne sie. Alle Rollen richtet db-init in immobilien-stack ein.
 
 ## Konfiguration
 

@@ -981,6 +981,7 @@ pub(crate) async fn produce(
     tx.batch_execute("NOTIFY rent_letters_changed").await?;
     state.files.save(&file, &tex, &pdf).await?;
     tx.commit().await?;
+    crate::due::refresh_logged(state).await;
     if let Some(old) = old_file.filter(|old| *old != file && !old.is_empty())
         && let Err(error) = state.files.delete(&old).await
     {
@@ -1317,6 +1318,8 @@ async fn delete(
     db.execute("DELETE FROM rent_letters.letters WHERE id = $1", &[&id])
         .await?;
     db.batch_execute("NOTIFY rent_letters_changed").await?;
+    drop(db);
+    crate::due::refresh_logged(&state).await;
     state.files.delete(&letter.file).await?;
     Ok(redirect_with(
         &format!("{BASE}/"),

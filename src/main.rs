@@ -3,6 +3,7 @@ mod builder;
 mod config;
 mod contract;
 mod date;
+mod due;
 mod exchange;
 mod filters;
 mod form;
@@ -30,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_agreements.sql"),
     include_str!("../migrations/0003_automatic.sql"),
     include_str!("../migrations/0004_modernization.sql"),
+    include_str!("../migrations/0005_due.sql"),
 ];
 
 fn main() -> ExitCode {
@@ -59,6 +61,7 @@ fn run() -> Result<()> {
         state.files.prepare().await?;
         migrate::migrate(&state.pool, "rent_letters", MIGRATIONS).await;
         auto::spawn(state.clone());
+        due::spawn(state.clone());
         web::serve(config.port, pages::router(), state).await
     })
 }

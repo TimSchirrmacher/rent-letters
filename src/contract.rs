@@ -578,6 +578,10 @@ pub struct Active {
     pub term: String,
     /// Nächste rechtliche Möglichkeit, wenn keine Änderung vereinbart ist
     pub possible: String,
+    /// Art der Einheit aus properties (apartment, commercial, …), leer ohne Einheit
+    pub unit_kind: String,
+    /// Sollmieten und Vertragsarten, für die anstehenden Aufgaben (due.rs)
+    pub history: History,
 }
 
 impl Active {
@@ -647,7 +651,7 @@ pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppE
         .query(
             "SELECT k.id, k.tenant, coalesce(u.name, k.unit, ''), coalesce(p.name, ''),
                     to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
-                    to_char(current_date, 'YYYY-MM-DD')
+                    to_char(current_date, 'YYYY-MM-DD'), coalesce(u.kind, '')
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -713,6 +717,8 @@ pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppE
             kind: history.kind_at(month).to_owned(),
             term: term_label(&history, month),
             possible,
+            unit_kind: row.get(7),
+            history,
         });
     }
     Ok(Some(list))
