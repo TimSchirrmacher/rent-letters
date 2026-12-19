@@ -129,6 +129,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.21.0 (2026-12-19)
+
+- Neue Art „Freies Schreiben“ für jedes Mietverhältnis: Ort, Datum, Betreff, Anrede, Text mit Absätzen und Aufzählungen, Grußformel; Vorlagen frei.tex und frei.en.tex, ohne Sollmiete und Fristen
+
 ### 0.20.2 (2026-12-19)
 
 - Einstellungen für automatische Schreiben stehen einklappbar am Ende der Übersicht, Schreibenliste und „Neues Schreiben“ oben
