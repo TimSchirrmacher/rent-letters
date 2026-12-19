@@ -122,6 +122,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.19.0 (2026-12-19)
+
+- Datum und Monat in Eingabefeldern deutsch (TT.MM.JJJJ, MM/JJJJ) mit eigener Kalenderauswahl statt Browser-Datumsfeld
+
 ### 0.18.3 (2026-12-18)
 
 - Schreiben: Texte mit schmalem Leerzeichen (z. B. aus Word), geschütztem Leerzeichen, unsichtbaren Zeichen oder Minuszeichen brechen das PDF nicht mehr ab
