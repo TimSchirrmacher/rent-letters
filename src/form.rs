@@ -82,13 +82,15 @@ impl Kind {
 
     /// Ob die Art zur Vertragsart (standard, graduated, index) passt: bei einer Staffelmiete nur
     /// die Erinnerung an die nächste Stufe, bei einer Indexmiete nur die Anpassung, sonst die
-    /// Vergleichsmiete und die Vereinbarungen einer Staffel- oder Indexmiete
+    /// Vergleichsmiete, die Modernisierung und die Vereinbarungen einer Staffel- oder Indexmiete
     pub fn allowed(self, term_kind: &str) -> bool {
         match term_kind {
-            // Während einer Staffelmiete ist auch die Modernisierungsumlage ausgeschlossen
-            // (§ 557a Abs. 2 BGB), bei einer Indexmiete nur in engen Grenzen möglich
+            // Während einer Staffelmiete ist die Modernisierungsumlage ausgeschlossen
+            // (§ 557a Abs. 2 BGB). Bei einer Indexmiete ginge sie nur für gesetzlich
+            // vorgeschriebene Maßnahmen (§ 557b Abs. 2 Satz 2 BGB), wird aber bewusst nicht
+            // angeboten.
             "graduated" => self == Self::Graduated,
-            "index" => matches!(self, Self::Index | Self::Modernization),
+            "index" => self == Self::Index,
             _ => matches!(
                 self,
                 Self::Comparable
@@ -99,11 +101,14 @@ impl Kind {
         }
     }
 
-    /// Alle Arten mit Adresse, Bezeichnung und ob sie zur Vertragsart passen
+    /// Alle Arten mit Adresse, Bezeichnung und ob sie zur Vertragsart passen. Die Modernisierung
+    /// fehlt bei einer Staffel- oder Indexmiete ganz, statt nur ausgegraut zu sein.
     pub fn choices(term_kind: &str) -> Vec<(&'static str, &'static str, bool)> {
         Self::ALL
             .iter()
-            .map(|kind| (kind.slug(), kind.label(), kind.allowed(term_kind)))
+            .map(|kind| (*kind, kind.allowed(term_kind)))
+            .filter(|(kind, allowed)| *allowed || *kind != Self::Modernization)
+            .map(|(kind, allowed)| (kind.slug(), kind.label(), allowed))
             .collect()
     }
 
@@ -1904,11 +1909,17 @@ fn modernization(
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
-    if history.kind_at(effective) == "index" {
-        check.warn(
-            "Bei einer Indexmiete ist eine Erhöhung nach Modernisierung nur für Maßnahmen möglich, \
-             die der Vermieter nicht zu vertreten hat, etwa gesetzlich vorgeschriebene (§ 557b Abs. 2 BGB).",
-        );
+    // Bei Staffel- und Indexmiete nicht vorgesehen, siehe Kind::allowed
+    match history.kind_at(effective) {
+        "index" => check.error(
+            "Bei einer Indexmiete ist keine Erhöhung nach Modernisierung vorgesehen. Die Miete \
+             ändert sich nur über den Index.",
+        ),
+        "graduated" => check.error(
+            "Während einer Staffelmiete ist eine Erhöhung nach Modernisierung ausgeschlossen \
+             (§ 557a Abs. 2 BGB).",
+        ),
+        _ => {}
     }
     let measures = lines(&input.mod_massnahmen);
     if measures.is_empty() {
@@ -2448,6 +2459,38 @@ mod tests {
         let late = run(Kind::Modernization, |input| input.mod_angekuendigt.clear());
         let late = late.draft.expect("Entwurf");
         assert_eq!(draft.effective.add_months(6), late.effective);
+    }
+
+    #[test]
+    fn modernization_only_for_standard_contracts() {
+        let offered = |term: &str| {
+            Kind::choices(term)
+                .iter()
+                .any(|(slug, ..)| *slug == "modernisierung")
+        };
+        assert!(offered("standard"));
+        assert!(!offered("index"));
+        assert!(!offered("graduated"));
+        assert!(!Kind::Modernization.allowed("index"));
+        // Andere unpassende Arten bleiben ausgegraut sichtbar
+        assert!(
+            Kind::choices("index")
+                .iter()
+                .any(|(slug, _, allowed)| *slug == "vergleich" && !allowed)
+        );
+        // Auch serverseitig abgelehnt, z. B. bei einem älteren Schreiben
+        for kind in ["index", "graduated"] {
+            let mut contract = sample::contract();
+            contract.history.terms = vec![legal::Term {
+                kind: kind.into(),
+                from: Date::parse("2022-01-01").unwrap(),
+                until: None,
+            }];
+            let input = sample::input(Kind::Modernization);
+            let outcome = evaluate(Kind::Modernization, &input, &contract, &sample::sender());
+            assert!(!outcome.errors.is_empty(), "{kind}");
+            assert!(outcome.draft.is_none(), "{kind}");
+        }
     }
 
     #[test]
