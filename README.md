@@ -140,6 +140,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.23.0 (2026-12-20)
+
+- Staffel- und Indexmiete: Zusammensetzung der Miete im Formular in beliebig vielen Zeilen (Bezeichnung, Betrag, Einordnung, Komponente der Einheit), vorbelegt mit der Sollmiete, in Schreiben, Summen und beim Hinterlegen
+- Staffelvereinbarung: Stufen als Zeilen mit Monat und Kaltmiete statt Textfeld
+
 ### 0.22.0 (2026-12-19)
 
 - Schreiben per Mail senden: PDF als Anhang über mail, Empfänger aus dem Mietvertrag, Betreff und Text änderbar; „per Mail verschickt am … an …“ in Liste und Detail, Fehler sichtbar
