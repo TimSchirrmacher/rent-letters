@@ -9,6 +9,7 @@ use crate::{
     date::Date,
     format::{euro, parse_amount},
     legal::{self, Charge, History, Part},
+    modernization::{self, Calculation, Cap, Costs, Earlier, Heating},
     rent::{self, Rent, carried_parts},
     steps::{self, Step},
     vpi::Vpi,
@@ -282,6 +283,21 @@ pub struct Input {
     pub mod_angekuendigt_betrag: String,
     /// Gewünschte Erhöhung je Monat, leer = höchstens mögliche
     pub mod_erhoehung: String,
+    /// "ja": vereinfachtes Verfahren nach § 559c BGB
+    pub mod_vereinfacht: String,
+    /// Heizungstausch: "foerderung" nach § 559e BGB, "ohne" nach § 559 BGB, leer = andere
+    /// Maßnahme. Leer auch bei Schreiben bis 0.23.
+    pub mod_heizung: String,
+    /// § 559e: davon Kosten einer Heizung mit Gas, Heizöl oder Flüssiggas
+    pub mod_fossil: String,
+    /// "ja": Wärmepumpe ohne Nachweis der Jahresarbeitszahl, halbe Kosten (§ 559f BGB)
+    pub mod_wp_ohne_nachweis: String,
+    /// "ja", wenn die Ankündigung das vereinfachte Verfahren nennt (§ 559c Abs. 5 BGB)
+    pub mod_ankuendigung_vereinfacht: String,
+    /// § 559c Abs. 2: in fünf Jahren geltend gemachte Kosten ohne Schreiben hier
+    pub mod_frueher: String,
+    /// Ausnahme von der Sperre nach § 559c Abs. 4 BGB: "pflicht" oder "weg"
+    pub mod_ausnahme: String,
     // Freies Schreiben
     /// Ort vor dem Datum, leer = Ort des Absenders
     pub ort: String,
@@ -761,6 +777,8 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         Vec::new()
     };
 
+    let delayed = kind == Kind::Modernization
+        && receipt.is_some_and(|receipt| modernization_delayed(input, contract, receipt));
     let effective = match kind {
         Kind::Graduated | Kind::IndexAgreement => chosen,
         Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
@@ -769,9 +787,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         Kind::Index | Kind::Comparable | Kind::Modernization => receipt.map(|receipt| {
             let earliest = match kind {
                 Kind::Index => legal::index_effective(receipt),
-                Kind::Modernization => {
-                    legal::modernization_effective(receipt, modernization_delayed(input))
-                }
+                Kind::Modernization => legal::modernization_effective(receipt, delayed),
                 _ => legal::comparable_effective(receipt),
             };
             match chosen {
@@ -781,7 +797,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
                         earliest,
                         match kind {
                             Kind::Index => "§ 557b Abs. 3 BGB: übernächster Monat nach Zugang",
-                            Kind::Modernization if modernization_delayed(input) =>
+                            Kind::Modernization if delayed =>
                                 "§ 559b Abs. 2 BGB: dritter Monat nach Zugang, sechs Monate später ohne ordnungsgemäße Ankündigung",
                             Kind::Modernization => "§ 559b Abs. 2 BGB: dritter Monat nach Zugang",
                             _ => "§ 558b Abs. 1 BGB: dritter Monat nach Zugang",
@@ -966,7 +982,8 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             contract,
             &old,
             effective,
-            date,
+            (date, receipt.unwrap_or(date)),
+            delayed,
             &mut context,
         ),
         Kind::Free => (None, String::new()),
@@ -2171,59 +2188,164 @@ fn amount_or_zero(check: &mut Check, value: &str, label: &str) -> i64 {
     }
 }
 
-/// Höchste Erhöhung nach § 559 Abs. 1 BGB ohne Kappung: 8 % der auf die Wohnung entfallenden
-/// Kosten im Jahr, je Monat in Cent. None, wenn Angaben fehlen.
-fn modernization_monthly(input: &Input) -> Option<i64> {
-    let amount = |value: &str| parse_amount(value, false).ok().flatten().unwrap_or(0);
-    let costs = parse_amount(&input.mod_kosten, false).ok().flatten()?;
-    let eligible = costs - amount(&input.mod_instandhaltung) - amount(&input.mod_drittmittel);
-    let share = modernization_share(input, eligible)?;
-    (share > 0).then(|| (share * 8 + 600) / 1200)
-}
-
-/// Anteil der Wohnung an den umlagefähigen Kosten, nach Wohnfläche
-fn modernization_share(input: &Input, eligible: i64) -> Option<i64> {
-    let total = parse_amount(&input.mod_flaeche_gesamt, false)
-        .ok()
-        .flatten();
-    match total.filter(|total| *total > 0) {
-        None => Some(eligible),
-        Some(total) => {
-            let area = parse_amount(&input.flaeche, false).ok().flatten()?;
-            Some(
-                i64::try_from(i128::from(eligible) * i128::from(area) / i128::from(total))
-                    .unwrap_or(0),
-            )
-        }
-    }
-}
-
-/// Die Frist verlängert sich um sechs Monate, wenn die Modernisierung nicht angekündigt wurde
-/// oder die Erhöhung die angekündigte um mehr als 10 % übersteigt (§ 559b Abs. 2 BGB)
-fn modernization_delayed(input: &Input) -> bool {
-    if input.mod_angekuendigt != "ja" {
+/// Die Frist verlängert sich um sechs Monate, wenn die Modernisierung nicht ordnungsgemäß
+/// angekündigt wurde oder die Erhöhung die angekündigte um mehr als 10 % übersteigt (§ 559b
+/// Abs. 2 BGB). Zur Ankündigung des vereinfachten Verfahrens gehört, dass sie es nennt (§ 559c
+/// Abs. 5 Nr. 1 BGB).
+fn modernization_delayed(input: &Input, contract: &Contract, receipt: Date) -> bool {
+    if input.mod_angekuendigt != "ja"
+        || (modernization::simplified(input) && input.mod_ankuendigung_vereinfacht != "ja")
+    {
         return true;
     }
-    let announced = parse_amount(&input.mod_angekuendigt_betrag, false)
-        .ok()
-        .flatten()
-        .filter(|amount| *amount > 0);
-    let increase = parse_amount(&input.mod_erhoehung, false)
-        .ok()
-        .flatten()
-        .filter(|amount| *amount > 0)
-        .or_else(|| modernization_monthly(input));
+    let positive = |value: &str| {
+        parse_amount(value, false)
+            .ok()
+            .flatten()
+            .filter(|amount| *amount > 0)
+    };
+    let possible = || {
+        let costs = Costs::read(input)?;
+        let monthly = costs.calculate()?.monthly;
+        let earliest = legal::modernization_effective(receipt, false);
+        // Nach § 559 zählt wie bisher die Erhöhung vor der Kappung
+        let room = if costs.is_plain() {
+            monthly
+        } else {
+            let old = contract.history.before(earliest)?;
+            modernization::binding(modernization::caps(
+                &contract.history,
+                &earlier_letters(contract, receipt),
+                costs.heating != Heating::No,
+                (old.base - old.parts_total(), costs.area?),
+                earliest,
+            ))
+            .room()
+        };
+        Some(monthly.min(room)).filter(|increase| *increase > 0)
+    };
+    let announced = positive(&input.mod_angekuendigt_betrag);
+    let increase = positive(&input.mod_erhoehung).or_else(possible);
     matches!((announced, increase), (Some(announced), Some(increase)) if increase * 10 > announced * 11)
 }
 
-/// Mieterhöhung nach Modernisierung (§§ 559 bis 559b BGB)
+/// Frühere Erhöhungen nach Modernisierung, die der Mieter bekommen hat
+fn earlier_letters(contract: &Contract, receipt: Date) -> Vec<Earlier> {
+    let current = (receipt, contract.letter_id.unwrap_or(i32::MAX));
+    contract
+        .modernizations
+        .iter()
+        .filter(|letter| letter.sent && Some(letter.id) != contract.letter_id)
+        .filter(|letter| (letter.receipt, letter.id) < current)
+        .cloned()
+        .collect()
+}
+
+/// Sperre nach einer Erhöhung im vereinfachten Verfahren (§ 559c Abs. 4 BGB), auch fürs Formular
+pub fn modernization_block(input: &Input, contract: &Contract) -> Option<Earlier> {
+    let receipt = Date::parse(&input.zugang)?;
+    earlier_letters(contract, receipt)
+        .into_iter()
+        .filter(|letter| letter.simplified && receipt <= letter.blocked_until())
+        .max_by_key(|letter| letter.receipt)
+}
+
+/// Prüft die Sperre für eine Erhöhung nach § 559 oder § 559e BGB
+fn check_block(check: &mut Check, input: &Input, contract: &Contract, receipt: Date) {
+    let Some(letter) = modernization_block(input, contract) else {
+        return;
+    };
+    let until = letter.blocked_until();
+    match input.mod_ausnahme.as_str() {
+        "pflicht" => check.warn(format!(
+            "Trotz der Sperre bis {until} nach dem vereinfachten Verfahren (Schreiben vom {}): \
+             Die gesetzliche Pflicht zur Maßnahme darf damals weder bekannt noch erkennbar gewesen \
+             sein (§ 559c Abs. 4 Nr. 1 BGB).",
+            letter.date
+        )),
+        "weg" if receipt >= letter.receipt.add_months(24) => check.warn(format!(
+            "Trotz der Sperre bis {until} nach dem vereinfachten Verfahren (Schreiben vom {}): \
+             Der Beschluss der Wohnungseigentümer darf frühestens vom {} sein (§ 559c Abs. 4 Nr. 2 \
+             BGB).",
+            letter.date,
+            letter.receipt.add_months(24)
+        )),
+        "weg" => check.error(format!(
+            "Der Beschluss der Wohnungseigentümer muss mindestens zwei Jahre nach der Erhöhung im \
+             vereinfachten Verfahren gefasst sein, also frühestens am {} (§ 559c Abs. 4 Nr. 2 BGB).",
+            letter.receipt.add_months(24)
+        )),
+        _ => check.error(format!(
+            "Nach der Erhöhung im vereinfachten Verfahren (Schreiben vom {}, Zugang {}) sind \
+             Erhöhungen nach § 559 und § 559e BGB fünf Jahre gesperrt, bis {until} (§ 559c Abs. 4 \
+             BGB). Möglich ist nur das vereinfachte Verfahren bis zur Kostengrenze oder eine der \
+             gesetzlichen Ausnahmen.",
+            letter.date, letter.receipt
+        )),
+    }
+}
+
+/// Kostengrenze des vereinfachten Verfahrens abzüglich der Kosten früherer Erhöhungen in fünf
+/// Jahren (§ 559c Abs. 1 und 2 BGB), dazu diese Kosten
+fn simplified_limit(
+    check: &mut Check,
+    input: &Input,
+    contract: &Contract,
+    claimed: i64,
+    receipt: Date,
+    effective: Date,
+) -> (i64, i64) {
+    let letters = earlier_letters(contract, receipt);
+    let mut used: i64 = letters
+        .iter()
+        .filter(|letter| letter.is_recent(receipt))
+        .map(|letter| letter.claimed)
+        .sum();
+    if input.mod_frueher.trim().is_empty() {
+        for month in modernization::unknown_months(&contract.history, &letters, receipt, effective)
+        {
+            check.error(format!(
+                "Seit {} gilt eine Erhöhung nach Modernisierung, zu der hier kein Schreiben \
+                 vorliegt. Die damals für die Wohnung geltend gemachten Kosten unter „Frühere \
+                 Kosten“ eintragen, sie mindern die Kostengrenze (§ 559c Abs. 2 BGB).",
+                month.short_month()
+            ));
+        }
+    } else {
+        used += amount_or_zero(check, &input.mod_frueher, "Frühere Kosten");
+    }
+    let limit = (modernization::SIMPLIFIED_LIMIT - used).max(0);
+    if claimed > limit {
+        let reduced = if used > 0 {
+            format!(
+                " ({} abzüglich {} aus Erhöhungen der letzten fünf Jahre, § 559c Abs. 2 BGB)",
+                euro(modernization::SIMPLIFIED_LIMIT),
+                euro(used)
+            )
+        } else {
+            String::new()
+        };
+        check.error(format!(
+            "Das vereinfachte Verfahren geht nur bis {} geltend gemachte Kosten für die \
+             Wohnung{reduced}, hier sind es {}. Geringere Kosten geltend machen oder ohne das \
+             vereinfachte Verfahren rechnen.",
+            euro(limit),
+            euro(claimed)
+        ));
+    }
+    (limit, used)
+}
+
+/// Mieterhöhung nach Modernisierung (§§ 559 bis 559f BGB), Rechenweg in modernization.rs
+#[allow(clippy::too_many_arguments)]
 fn modernization(
     check: &mut Check,
     input: &Input,
     contract: &Contract,
     old: &legal::Amount,
     effective: Date,
-    date: Date,
+    (date, receipt): (Date, Date),
+    delayed: bool,
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
@@ -2239,6 +2361,9 @@ fn modernization(
         ),
         _ => {}
     }
+    let simplified = modernization::simplified(input);
+    let heating = modernization::heating(input);
+    let funded = heating == Heating::Funded;
     let measures = lines(&input.mod_massnahmen);
     if measures.is_empty() {
         check.error("Bitte die durchgeführten Maßnahmen beschreiben, eine je Zeile.");
@@ -2251,9 +2376,35 @@ fn modernization(
             "Die Erhöhung ist erst nach Abschluss der Maßnahmen möglich (§ 559 Abs. 1 BGB).",
         );
     }
-    let costs = check.number(&input.mod_kosten, "Kosten der Maßnahmen", true);
-    let upkeep = amount_or_zero(check, &input.mod_instandhaltung, "Instandhaltungsanteil");
+    let total_costs = check.number(&input.mod_kosten, "Kosten der Maßnahmen", true);
+    let fossil = if funded && !simplified {
+        amount_or_zero(check, &input.mod_fossil, "Kosten der Gas- oder Ölheizung")
+    } else {
+        0
+    };
+    // Sonst ersetzt die Pauschale die Angabe, siehe Costs::read
+    if !simplified && (!funded || fossil > 0) {
+        let upkeep = amount_or_zero(check, &input.mod_instandhaltung, "Instandhaltungsanteil");
+        if upkeep == 0 && funded {
+            check.warn(
+                "Kein Erhaltungsanteil für die Gas- oder Ölheizung: Für sie gilt die Pauschale von \
+                 15 % nicht (§ 559e Abs. 2 Satz 2 BGB), der tatsächliche Anteil ist zu schätzen.",
+            );
+        } else if upkeep == 0 {
+            check.warn(
+                "Kein Instandhaltungsanteil: Kosten, die für fällige Erhaltungsmaßnahmen ohnehin \
+                 angefallen wären, gehören nicht zu den umlagefähigen Kosten (§ 559 Abs. 2 BGB).",
+            );
+        }
+    }
     let funding = amount_or_zero(check, &input.mod_drittmittel, "Drittmittel");
+    if funded && funding == 0 {
+        check.error(
+            "§ 559e BGB setzt voraus, dass eine Förderung in Anspruch genommen wurde: Drittmittel \
+             eintragen. Ohne Förderung gilt § 559 BGB mit 8 %, dann „Heizungstausch ohne \
+             Förderung“ wählen.",
+        );
+    }
     let area = check.number(&input.flaeche, "Wohnfläche", true);
     let total_area = match input.mod_flaeche_gesamt.trim() {
         "" => None,
@@ -2268,53 +2419,90 @@ fn modernization(
     {
         check.error("Die Wohnfläche aller Wohnungen ist kleiner als die dieser Wohnung.");
     }
-    if upkeep == 0 {
-        check.warn(
-            "Kein Instandhaltungsanteil: Kosten, die für fällige Erhaltungsmaßnahmen ohnehin \
-             angefallen wären, gehören nicht zu den umlagefähigen Kosten (§ 559 Abs. 2 BGB).",
-        );
-    }
-    let (Some(costs), Some(area)) = (costs, area) else {
+    let (Some(total_costs), Some(area), Some(costs)) = (total_costs, area, Costs::read(input))
+    else {
         return (None, String::new());
     };
-    let eligible = costs - upkeep - funding;
-    if eligible <= 0 {
+    if fossil > total_costs {
+        check.error("Die Kosten der Gas- oder Ölheizung sind höher als die Kosten insgesamt.");
+    }
+    let Some(result) = costs.calculate().filter(|result| result.eligible > 0) else {
         check.error("Nach Abzug von Instandhaltung und Drittmitteln bleiben keine Kosten.");
         return (None, String::new());
-    }
-    let share = modernization_share(input, eligible).unwrap_or(eligible);
-    let yearly = (share * 8 + 50) / 100;
-    let monthly = (share * 8 + 600) / 1200;
+    };
+    let Calculation {
+        eligible,
+        share,
+        yearly,
+        monthly,
+        ..
+    } = result;
 
-    // Kappungsgrenze (§ 559 Abs. 3a BGB): in sechs Jahren höchstens 3 €/m² im Monat, bei einer
-    // Miete unter 7 €/m² höchstens 2 €/m². Erhöhungen nach § 558 und § 560 zählen nicht mit.
-    let apartment = old.base - old.parts_total();
-    let per_square_metre = apartment * 100 / area.max(1);
-    let limit_per_square_metre = if per_square_metre < 700 { 200 } else { 300 };
-    let cap = limit_per_square_metre * area / 100;
-    let window = effective.add_months(-72);
-    let mut earlier = 0;
-    let mut before: Option<i64> = None;
-    for amount in &history.amounts {
-        if amount.from >= effective {
-            break;
+    let claimed = costs.claimed().unwrap_or(0);
+    let (mut limit, mut used) = (0, 0);
+    if simplified {
+        (limit, used) = simplified_limit(check, input, contract, claimed, receipt, effective);
+        check.fact(
+            "Vereinfachtes Verfahren",
+            format!(
+                "{} geltend gemacht, möglich sind {}{}",
+                euro(claimed),
+                euro(limit),
+                if used > 0 {
+                    format!(" (schon {} in fünf Jahren)", euro(used))
+                } else {
+                    String::new()
+                }
+            ),
+        );
+        check.warn(format!(
+            "Nach dem vereinfachten Verfahren sind Erhöhungen nach § 559 und § 559e BGB bis {} \
+             gesperrt (§ 559c Abs. 4 BGB).",
+            receipt.add_months(60)
+        ));
+        if heating != Heating::No {
+            check.warn(
+                "Beim Heizungstausch bleibt der Härteeinwand des Mieters auch im vereinfachten \
+                 Verfahren möglich (§ 559c Abs. 1 Satz 3 BGB).",
+            );
         }
-        if amount.reason == "modernization"
-            && amount.from > window
-            && let Some(previous) = before
-        {
-            earlier += (amount.base - previous).max(0);
-        }
-        before = Some(amount.base);
+    } else {
+        check_block(check, input, contract, receipt);
     }
-    let room = (cap - earlier).max(0);
+    let letters = earlier_letters(contract, receipt);
+    for letter in contract.modernizations.iter().filter(|letter| {
+        !letter.sent && Some(letter.id) != contract.letter_id && letter.receipt <= receipt
+    }) {
+        check.warn(format!(
+            "Das Schreiben vom {} zu einer Modernisierung ist weder hinterlegt noch per Mail \
+             verschickt und zählt hier nicht mit. Hat der Mieter es bekommen, zuerst hinterlegen.",
+            letter.date
+        ));
+    }
+
+    // Kappungsgrenzen (§ 559 Abs. 3a, § 559e Abs. 3 BGB). Erhöhungen nach § 558 und § 560
+    // zählen nicht mit.
+    let caps = modernization::caps(
+        history,
+        &letters,
+        heating != Heating::No,
+        (old.base - old.parts_total(), area),
+        effective,
+    );
+    let cap = modernization::binding(caps);
+    let room = cap.room();
     let maximum = monthly.min(room);
     if maximum <= 0 {
         check.error(format!(
-            "Die Kappungsgrenze von {} im Monat ist mit früheren Erhöhungen nach Modernisierung \
+            "Die Kappungsgrenze von {} im Monat{} ist mit früheren Erhöhungen nach Modernisierung \
              in den letzten sechs Jahren ({}) schon ausgeschöpft.",
-            euro(cap),
-            euro(earlier)
+            euro(cap.total),
+            if caps.1 == Some(cap) {
+                " für Heizungen"
+            } else {
+                ""
+            },
+            euro(cap.used)
         ));
         return (None, String::new());
     }
@@ -2332,42 +2520,59 @@ fn modernization(
             None => maximum,
         },
     };
-    let delayed = modernization_delayed(input);
     if delayed {
-        check.warn(if input.mod_angekuendigt == "ja" {
-            "Die Erhöhung liegt mehr als 10 % über der angekündigten: Die neue Miete gilt erst \
-             sechs Monate später (§ 559b Abs. 2 BGB)."
-        } else {
+        check.warn(if input.mod_angekuendigt != "ja" {
             "Ohne Ankündigung nach § 555c BGB gilt die neue Miete erst sechs Monate später \
              (§ 559b Abs. 2 BGB)."
+        } else if simplified && input.mod_ankuendigung_vereinfacht != "ja" {
+            "Die Ankündigung muss das vereinfachte Verfahren nennen (§ 559c Abs. 5 Nr. 1 BGB). \
+             Ohne diese Angabe gilt die neue Miete erst sechs Monate später (§ 559b Abs. 2 BGB)."
+        } else {
+            "Die Erhöhung liegt mehr als 10 % über der angekündigten: Die neue Miete gilt erst \
+             sechs Monate später (§ 559b Abs. 2 BGB)."
         });
+    }
+    if result.flat_rate > 0 {
+        check.fact(
+            "Erhaltungsanteil pauschal",
+            format!("{} % = {}", result.flat_rate, euro(result.flat_upkeep)),
+        );
+    }
+    if costs.halved {
+        check.fact(
+            "Wärmepumpe ohne Nachweis",
+            format!("die Hälfte von {}", euro(result.remaining)),
+        );
     }
     check.fact("Umlagefähige Kosten", euro(eligible));
     if share != eligible {
         check.fact("Anteil der Wohnung", euro(share));
     }
     check.fact(
-        "8 % im Jahr",
+        &format!("{} % im Jahr", result.rate),
         format!("{} = {} im Monat", euro(yearly), euro(monthly)),
     );
-    check.fact(
-        "Kappungsgrenze",
+    let describe = |cap: &Cap| {
         format!(
             "{} im Monat ({} je m²{})",
-            euro(cap),
-            euro(limit_per_square_metre),
-            if earlier > 0 {
-                format!(", davon schon {} in sechs Jahren", euro(earlier))
+            euro(cap.total),
+            euro(cap.per_square_metre),
+            if cap.used > 0 {
+                format!(", davon schon {} in sechs Jahren", euro(cap.used))
             } else {
                 String::new()
             }
-        ),
-    );
+        )
+    };
+    check.fact("Kappungsgrenze", describe(&caps.0));
+    if let Some(cap) = &caps.1 {
+        check.fact("Kappungsgrenze für Heizungen", describe(cap));
+    }
     context["modernisierung"] = json!({
         "massnahmen": measures,
         "abschluss": finished.map(Date::iso),
-        "kosten": costs,
-        "instandhaltung": upkeep,
+        "kosten": costs.costs,
+        "instandhaltung": result.upkeep,
         "drittmittel": funding,
         "umlagefaehig": eligible,
         "flaeche": area,
@@ -2375,18 +2580,61 @@ fn modernization(
         "anteil": share,
         "jaehrlich": yearly,
         "monatlich": monthly,
-        "kappung": cap,
-        "kappung_qm": limit_per_square_metre,
-        "bisher_umgelegt": earlier,
+        // Die engere Grenze: allgemein oder für Heizungen
+        "kappung": cap.total,
+        "kappung_qm": cap.per_square_metre,
+        "bisher_umgelegt": cap.used,
         "gekappt": room < monthly,
         "erhoehung": increase,
         "verzoegert": delayed,
+        // § 559c: vereinfachtes Verfahren
+        "vereinfacht": simplified,
+        "geltend": claimed,
+        "kostengrenze": limit,
+        "frueher_geltend": used,
+        // § 559e: "foerderung", § 559: "ohne", leer bei einer anderen Maßnahme
+        "heizung": match heating {
+            Heating::Funded => "foerderung",
+            Heating::Unfunded => "ohne",
+            Heating::No => "",
+        },
+        "satz": result.rate,
+        "pauschale": result.flat_rate,
+        "pauschal": result.flat_upkeep,
+        // Nach Angabe, bei § 559e nur für eine Gas- oder Ölheizung
+        "instandhaltung_konkret": costs.upkeep,
+        "kosten_fossil": costs.fossil,
+        // § 559f: nur die Hälfte von `verbleibend`
+        "halbiert": costs.halved,
+        "verbleibend": result.remaining,
+        "kappung_heizung": caps.1 == Some(cap),
     });
     let first = measures.first().cloned().unwrap_or_default();
-    (
-        Some(old.base + increase),
-        format!("Modernisierung: {first}"),
-    )
+    let label = match (funded, simplified) {
+        (false, false) => "Modernisierung",
+        (false, true) => "Modernisierung (§ 559c BGB)",
+        (true, false) => "Modernisierung (§ 559e BGB)",
+        (true, true) => "Modernisierung (§§ 559e, 559c BGB)",
+    };
+    (Some(old.base + increase), format!("{label}: {first}"))
+}
+
+/// Das Schreiben muss das vereinfachte Verfahren nennen (§ 559c Abs. 3 Satz 2 BGB) und eine
+/// Erhöhung nach § 559e erläutern (§ 559b Abs. 1 BGB). Eine eigene Vorlage aus der Zeit davor
+/// tut das nicht: Meldung dazu, sonst None.
+pub fn missing_procedure(template: &str, context: &Value, tex: &str) -> Option<String> {
+    let details = &context["modernisierung"];
+    let missing = if details["vereinfacht"] == true && !tex.contains("559c") {
+        "das vereinfachte Verfahren (§ 559c BGB)"
+    } else if details["heizung"] == "foerderung" && !tex.contains("559e") {
+        "die Erhöhung nach § 559e BGB"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "Die eigene Vorlage {template} nennt {missing} nicht. Das ist für die Erhöhung nötig: die \
+         Vorlage unter „Vorlagen“ zurücksetzen oder nach der mitgelieferten ergänzen."
+    ))
 }
 
 /// Neue Sollmiete für die Eingangskontrolle
@@ -2629,6 +2877,8 @@ pub mod sample {
             language: "de".into(),
             addressees: Vec::new(),
             comparables: Vec::new(),
+            modernizations: Vec::new(),
+            letter_id: None,
             history: History {
                 start: d("2022-01-01"),
                 end: None,
@@ -2658,6 +2908,30 @@ pub mod sample {
             signature: String::new(),
             plural: false,
         }
+    }
+
+    /// Beispiele, mit denen eine Vorlage geprüft wird: je Art eins, bei der Modernisierung eins
+    /// je Verfahren
+    pub fn inputs(kind: Kind) -> Vec<Input> {
+        let mut inputs = vec![input(kind)];
+        if kind == Kind::Modernization {
+            for (simplified, heating) in [
+                (true, ""),
+                (false, "foerderung"),
+                (true, "foerderung"),
+                (false, "ohne"),
+            ] {
+                let mut input = input(kind);
+                input.mod_heizung = heating.into();
+                if simplified {
+                    input.mod_vereinfacht = "ja".into();
+                    input.mod_ankuendigung_vereinfacht = "ja".into();
+                    input.mod_kosten = "36000".into();
+                }
+                inputs.push(input);
+            }
+        }
+        inputs
     }
 
     pub fn input(kind: Kind) -> Input {
@@ -2775,6 +3049,290 @@ mod tests {
         let late = run(Kind::Modernization, |input| input.mod_angekuendigt.clear());
         let late = late.draft.expect("Entwurf");
         assert_eq!(draft.effective.add_months(6), late.effective);
+    }
+
+    /// Früheres Schreiben zu einer Modernisierung
+    fn earlier(
+        receipt: &str,
+        effective: &str,
+        increase: i64,
+        change: impl FnOnce(&mut Input),
+    ) -> Earlier {
+        let mut input = Input {
+            zugang: receipt.into(),
+            mod_kosten: "6000".into(),
+            flaeche: "72,5".into(),
+            ..Input::default()
+        };
+        change(&mut input);
+        let date = |text| Date::parse(text).unwrap();
+        Earlier::new(5, (date(receipt), date(effective)), true, increase, &input)
+    }
+
+    /// 10.000 € nur für diese Wohnung, ohne Drittmittel
+    fn run_costs(contract: &Contract, change: impl FnOnce(&mut Input)) -> Outcome {
+        let mut input = sample::input(Kind::Modernization);
+        input.mod_kosten = "10000".into();
+        input.mod_instandhaltung.clear();
+        input.mod_drittmittel.clear();
+        input.mod_flaeche_gesamt.clear();
+        change(&mut input);
+        evaluate(Kind::Modernization, &input, contract, &sample::sender())
+    }
+
+    fn simplify(input: &mut Input) {
+        input.mod_vereinfacht = "ja".into();
+        input.mod_ankuendigung_vereinfacht = "ja".into();
+    }
+
+    fn increase(outcome: &Outcome) -> i64 {
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.as_ref().expect("Entwurf");
+        draft.new_base - draft.old_base
+    }
+
+    #[test]
+    fn saved_modernization_letters_stay_the_same() {
+        // Gespeichert vor 0.24, ohne die neuen Felder: 60.000 − 12.000 − 6.000 = 42.000 €,
+        // davon 72,5 / 300 m² = 10.150 €, 8 % = 812 € = 67,67 € im Monat
+        let mut saved = serde_json::to_value(sample::input(Kind::Modernization)).unwrap();
+        let fields = saved.as_object_mut().unwrap();
+        for field in [
+            "mod_vereinfacht",
+            "mod_heizung",
+            "mod_fossil",
+            "mod_wp_ohne_nachweis",
+            "mod_ankuendigung_vereinfacht",
+            "mod_frueher",
+            "mod_ausnahme",
+        ] {
+            assert!(fields.remove(field).is_some(), "{field}");
+        }
+        let input = Input::from_json(saved);
+        let contract = sample::contract();
+        let outcome = evaluate(Kind::Modernization, &input, &contract, &sample::sender());
+        assert_eq!(increase(&outcome), 6_767);
+        // Nur der Hinweis auf die Sollmiete ab 06/2027
+        assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.effective.iso(), "2027-03-01");
+        assert_eq!(draft.note, "Modernisierung: Wärmedämmung der Fassade");
+        let context = &draft.context["modernisierung"];
+        assert_eq!(context["instandhaltung"], 1_200_000);
+        // Die allgemeine Grenze: 72,5 m² × 3 €
+        assert_eq!(context["kappung"], 21_750);
+    }
+
+    #[test]
+    fn simplified_procedure() {
+        let contract = sample::contract();
+        // 10.000 € − 30 % = 7.000 €, 8 % = 46,67 € im Monat
+        let outcome = run_costs(&contract, simplify);
+        assert_eq!(increase(&outcome), 4_667);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.effective.iso(), "2027-03-01");
+        assert_eq!(draft.context["modernisierung"]["kostengrenze"], 1_000_000);
+        // Ein Cent zu viel
+        let outcome = run_costs(&contract, |input| {
+            simplify(input);
+            input.mod_kosten = "10000,01".into();
+        });
+        assert!(
+            outcome.errors[0].contains("10.000,00"),
+            "{:?}",
+            outcome.errors
+        );
+        // Die Ankündigung nennt das Verfahren nicht: sechs Monate später
+        let outcome = run_costs(&contract, |input| input.mod_vereinfacht = "ja".into());
+        assert_eq!(increase(&outcome), 4_667);
+        assert_eq!(outcome.draft.unwrap().effective.iso(), "2027-09-01");
+    }
+
+    #[test]
+    fn earlier_costs_reduce_the_simplified_limit() {
+        let mut contract = sample::contract();
+        // 6.000 € seit 06/2023: noch 4.000 €
+        contract.modernizations = vec![earlier("2023-03-10", "2023-06-01", 3_000, |_| {})];
+        let with = |contract: &Contract, costs: &str| {
+            run_costs(contract, |input| {
+                simplify(input);
+                input.mod_kosten = costs.into();
+            })
+        };
+        // 4.000 € − 30 % = 2.800 €, 8 % = 224 € = 18,67 €
+        assert_eq!(increase(&with(&contract, "4000")), 1_867);
+        let outcome = with(&contract, "4001");
+        assert!(
+            outcome.errors[0].contains("4.000,00"),
+            "{:?}",
+            outcome.errors
+        );
+        // Das Schreiben, das gerade bearbeitet wird, zählt nicht
+        contract.letter_id = Some(5);
+        assert_eq!(increase(&with(&contract, "10000")), 4_667);
+        contract.letter_id = None;
+        // Nicht verschickt: zählt nicht, aber mit Hinweis
+        contract.modernizations[0].sent = false;
+        let outcome = with(&contract, "10000");
+        assert_eq!(increase(&outcome), 4_667);
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|text| text.contains("zählt hier nicht"))
+        );
+        // Länger als fünf Jahre her
+        contract.modernizations = vec![earlier("2021-08-10", "2021-11-01", 3_000, |_| {})];
+        assert_eq!(increase(&with(&contract, "10000")), 4_667);
+
+        // Hinterlegte Erhöhung ohne Schreiben: Kosten angeben
+        contract.modernizations.clear();
+        contract.history.amounts[1].reason = "modernization".into();
+        let outcome = with(&contract, "4000");
+        assert!(
+            outcome.errors[0].contains("06/2023"),
+            "{:?}",
+            outcome.errors
+        );
+        let outcome = run_costs(&contract, |input| {
+            simplify(input);
+            input.mod_kosten = "4000".into();
+            input.mod_frueher = "6000".into();
+        });
+        assert_eq!(increase(&outcome), 1_867);
+    }
+
+    #[test]
+    fn simplified_procedure_blocks_others_for_five_years() {
+        let mut contract = sample::contract();
+        // Zugang des neuen Schreibens am 19.12.2026
+        contract.modernizations = vec![earlier("2021-12-19", "2022-03-01", 3_000, simplify)];
+        let outcome = run_costs(&contract, |_| {});
+        assert!(
+            outcome.errors[0].contains("19.12.2026"),
+            "{:?}",
+            outcome.errors
+        );
+        assert!(outcome.draft.is_none());
+        let outcome = run_costs(&contract, |input| {
+            input.mod_heizung = "foerderung".into();
+            input.mod_drittmittel = "1000".into();
+        });
+        assert!(
+            outcome.errors[0].contains("gesperrt"),
+            "{:?}",
+            outcome.errors
+        );
+        // Ausnahmen
+        for exception in ["pflicht", "weg"] {
+            let outcome = run_costs(&contract, |input| input.mod_ausnahme = exception.into());
+            assert_eq!(increase(&outcome), 6_667, "{exception}");
+        }
+        // Das vereinfachte Verfahren selbst bleibt bis zur Kostengrenze möglich
+        let outcome = run_costs(&contract, |input| {
+            simplify(input);
+            input.mod_kosten = "4000".into();
+        });
+        assert_eq!(increase(&outcome), 1_867);
+        // Einen Tag später ist die Sperre vorbei
+        contract.modernizations = vec![earlier("2021-12-18", "2022-03-01", 3_000, simplify)];
+        assert_eq!(increase(&run_costs(&contract, |_| {})), 6_667);
+        // Beschluss der Eigentümer: frühestens zwei Jahre danach
+        contract.modernizations = vec![earlier("2025-01-10", "2025-04-01", 3_000, simplify)];
+        let outcome = run_costs(&contract, |input| input.mod_ausnahme = "weg".into());
+        assert!(
+            outcome.errors[0].contains("10.01.2027"),
+            "{:?}",
+            outcome.errors
+        );
+    }
+
+    #[test]
+    fn heating_procedures_and_caps() {
+        let mut contract = sample::contract();
+        let heating = |input: &mut Input| {
+            input.mod_heizung = "foerderung".into();
+            input.mod_drittmittel = "4000".into();
+        };
+        // 10.000 € − 15 % − 4.000 € = 4.500 €, 10 % = 450 € = 37,50 €; höchstens 0,50 € ×
+        // 72,5 m² = 36,25 €
+        let outcome = run_costs(&contract, heating);
+        assert_eq!(increase(&outcome), 3_625);
+        let draft = outcome.draft.unwrap();
+        let context = &draft.context["modernisierung"];
+        assert_eq!(context["monatlich"], 3_750);
+        assert_eq!(
+            (&context["kappung"], &context["kappung_qm"]),
+            (&json!(3_625), &json!(50))
+        );
+        assert_eq!(context["gekappt"], true);
+        // Unter der Grenze: 10.000 € − 1.500 € − 6.000 € = 2.500 € → 20,83 €
+        let cheap = |input: &mut Input| {
+            input.mod_heizung = "foerderung".into();
+            input.mod_drittmittel = "6000".into();
+        };
+        assert_eq!(increase(&run_costs(&contract, cheap)), 2_083);
+        // Wärmepumpe ohne Nachweis: die Hälfte
+        let outcome = run_costs(&contract, |input| {
+            cheap(input);
+            input.mod_wp_ohne_nachweis = "ja".into();
+        });
+        assert_eq!(increase(&outcome), 1_042);
+        // Vereinfacht nach § 559e Abs. 4: 10.000 € − 30 % − 6.000 € = 1.000 € → 8,33 €
+        let outcome = run_costs(&contract, |input| {
+            simplify(input);
+            cheap(input);
+        });
+        assert_eq!(increase(&outcome), 833);
+        // Ohne Förderung: § 559 mit 8 %, aber auch 0,50 € je m²
+        let outcome = run_costs(&contract, |input| input.mod_heizung = "ohne".into());
+        assert_eq!(increase(&outcome), 3_625);
+        let outcome = run_costs(&contract, |input| input.mod_heizung = "foerderung".into());
+        assert!(
+            outcome.errors[0].contains("Drittmittel"),
+            "{:?}",
+            outcome.errors
+        );
+        // Angekündigt war die gekappte Erhöhung: keine Verzögerung
+        let outcome = run_costs(&contract, |input| {
+            input.mod_heizung = "ohne".into();
+            input.mod_angekuendigt_betrag = "36,25".into();
+        });
+        assert_eq!(outcome.draft.unwrap().effective.iso(), "2027-03-01");
+
+        // Frühere Heizung mit 20 € im Monat: noch 16,25 €
+        let mut before = earlier("2023-03-10", "2023-06-01", 2_000, |input| {
+            input.mod_heizung = "ohne".into();
+        });
+        contract.modernizations = vec![before.clone()];
+        assert_eq!(increase(&run_costs(&contract, heating)), 1_625);
+        // Länger als sechs Jahre her
+        before.effective = Date::parse("2021-03-01").unwrap();
+        contract.modernizations = vec![before];
+        assert_eq!(increase(&run_costs(&contract, heating)), 3_625);
+
+        // Die allgemeine Grenze gilt daneben: 72,5 m² × 3 € = 217,50 €, davon 200 € verbraucht
+        contract.modernizations.clear();
+        contract.history.amounts[1].base = 85_000;
+        contract.history.amounts[1].reason = "modernization".into();
+        contract.history.amounts[2].base = 85_000;
+        let outcome = run_costs(&contract, heating);
+        assert_eq!(increase(&outcome), 1_750);
+        assert_eq!(
+            outcome.draft.unwrap().context["modernisierung"]["kappung_qm"],
+            300
+        );
+    }
+
+    #[test]
+    fn old_templates_must_name_the_procedure() {
+        let contract = sample::contract();
+        let simplified = run_costs(&contract, simplify).draft.unwrap().context;
+        let plain = run_costs(&contract, |_| {}).draft.unwrap().context;
+        let check = |context, tex| missing_procedure("modernisierung.tex", context, tex).is_some();
+        assert!(check(&simplified, "§~559 BGB"));
+        assert!(!check(&simplified, "§~559c BGB"));
+        assert!(!check(&plain, "§~559 BGB"));
     }
 
     #[test]
@@ -3559,5 +4117,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn modernization_letters_explain_the_procedure() {
+        let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
+        let letters = |language: &str| -> Vec<String> {
+            sample::inputs(Kind::Modernization)
+                .into_iter()
+                .enumerate()
+                .map(|(index, mut input)| {
+                    input.sprache = language.into();
+                    let contract = sample::contract();
+                    let outcome =
+                        evaluate(Kind::Modernization, &input, &contract, &sample::sender());
+                    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+                    let template = Kind::Modernization.template_in(language);
+                    let context = outcome.draft.unwrap().context;
+                    let tex = templates
+                        .render(&template, &context, None)
+                        .unwrap_or_else(|error| panic!("{template}: {error}"));
+                    assert_eq!(missing_procedure(&template, &context, &tex), None);
+                    if let Ok(dir) = std::env::var("TEX_OUT") {
+                        std::fs::write(format!("{dir}/verfahren{index}_{template}"), &tex).unwrap();
+                    }
+                    tex
+                })
+                .collect()
+        };
+        let german = letters("de");
+        assert!(!german[0].contains("559c") && !german[0].contains("559e"));
+        for index in [1, 3] {
+            assert!(german[index].contains("vereinfachten Verfahren"), "{index}");
+            assert!(german[index].contains(r"30~\%"), "{index}");
+        }
+        for index in [2, 3] {
+            assert!(german[index].contains(r"davon 10~\% im Jahr"), "{index}");
+        }
+        assert!(german[2].contains(r"15~\%"));
+        assert!(german[4].contains(r"davon 8~\% im Jahr"));
+        let english = letters("en");
+        for index in [1, 3] {
+            assert!(english[index].contains("simplified procedure"), "{index}");
+        }
+        assert!(english[2].contains(r"10~\% per year"));
     }
 }

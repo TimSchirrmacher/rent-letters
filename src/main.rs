@@ -12,6 +12,7 @@ mod format;
 mod legal;
 mod mail;
 mod migrate;
+mod modernization;
 mod pages;
 mod rent;
 mod session;

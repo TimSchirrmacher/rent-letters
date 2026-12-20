@@ -8,6 +8,7 @@ use crate::{
     components::UnitPart,
     date::Date,
     legal::{Amount, History, Part, Term},
+    modernization::Earlier,
     rent::{self, Stored},
     vpi::{self, Vpi},
     web::AppError,
@@ -46,6 +47,10 @@ pub struct Contract {
     /// Andere vermietete Wohnungen aus dem eigenen Bestand als Vergleichswohnungen, die
     /// ähnlichste Fläche zuerst
     pub comparables: Vec<Comparable>,
+    /// Gespeicherte Schreiben über Erhöhungen nach Modernisierung, für Sperren und Grenzen
+    pub modernizations: Vec<Earlier>,
+    /// Schreiben, das gerade bearbeitet wird. Es zählt nicht als frühere Erhöhung.
+    pub letter_id: Option<i32>,
 }
 
 impl Contract {
@@ -511,11 +516,40 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         clause: row.get(15),
         language: row.get(16),
         comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
+        modernizations: modernizations(db, id).await?,
+        letter_id: None,
         addressees: match unit_id {
             Some(unit) => addressees(db, unit, row.get(1)).await?,
             None => Vec::new(),
         },
     }))
+}
+
+/// Schreiben eines Mietverhältnisses über Erhöhungen nach Modernisierung
+async fn modernizations(db: &impl GenericClient, contract: i32) -> Result<Vec<Earlier>, AppError> {
+    Ok(db
+        .query(
+            "SELECT id, to_char(letter_date, 'YYYY-MM-DD'), to_char(effective_month, 'YYYY-MM-DD'),
+                    recorded OR mailed_at IS NOT NULL,
+                    round((new_base - old_base) * 100)::bigint, inputs
+             FROM rent_letters.letters WHERE contract_id = $1 AND kind = 'modernization'
+             ORDER BY id",
+            &[&contract],
+        )
+        .await?
+        .iter()
+        .filter_map(|row| {
+            let dates = (Date::parse(row.get(1))?, Date::parse(row.get(2))?);
+            let input = crate::form::Input::from_json(row.get(5));
+            Some(Earlier::new(
+                row.get(0),
+                dates,
+                row.get(3),
+                row.get(4),
+                &input,
+            ))
+        })
+        .collect())
 }
 
 /// Sollmieten eines oder aller Mietverhältnisse, nach Monat aufsteigend

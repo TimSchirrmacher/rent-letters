@@ -516,6 +516,8 @@ struct FormPage {
     limits: form::Limits,
     /// Vergleichsmiete aus der Begründung für den Platzhalter, z. B. „9,50“
     derived_comparable: String,
+    /// Modernisierung: Sperre nach einem vereinfachten Verfahren bis, leer ohne Sperre
+    blocked_until: String,
 }
 
 struct StepOption {
@@ -677,6 +679,13 @@ fn form_page(
     let derived_comparable = form::derived_comparable(&input)
         .map(|(value, _)| crate::format::amount(value))
         .unwrap_or_default();
+    let blocked_until = if kind == Kind::Modernization {
+        form::modernization_block(&input, contract)
+            .map(|letter| letter.blocked_until().to_string())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     render(&FormPage {
         nav: "objekte",
         errors: outcome.errors,
@@ -733,6 +742,7 @@ fn form_page(
         step_new,
         step_old,
         derived_comparable,
+        blocked_until,
         comparables,
         limits,
         action,
@@ -831,7 +841,8 @@ async fn create(
 async fn edit_form(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
     let db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
-    let contract = load_contract(&**db, letter.contract_id).await?;
+    let mut contract = load_contract(&**db, letter.contract_id).await?;
+    contract.letter_id = Some(id);
     let mut input = letter.inputs;
     input.hinterlegen = if letter.recorded {
         "ja".into()
@@ -888,7 +899,8 @@ async fn submit(
     let mut input = input;
     input.normalize_dates();
     let db = state.db().await?;
-    let contract = load_contract(&**db, contract_id).await?;
+    let mut contract = load_contract(&**db, contract_id).await?;
+    contract.letter_id = letter_id;
     let sender = contract::sender(&**db).await?;
     drop(db);
     components::fill_names(&mut input.komponenten, &contract.unit_parts);
@@ -969,6 +981,10 @@ pub(crate) async fn produce(
             return Ok(Err(outcome));
         }
     };
+    if let Some(message) = form::missing_procedure(&template, &draft.context, &tex) {
+        outcome.errors.push(message);
+        return Ok(Err(outcome));
+    }
     let pdf = match state.builder.build(&tex).await {
         Ok(pdf) => pdf,
         Err(error) => {
@@ -1864,33 +1880,37 @@ async fn template_upload(
         if !name.starts_with("rahmen.") && name != template {
             continue;
         }
-        let mut input = form::sample::input(kind);
-        input.sprache = language.into();
-        let outcome = form::evaluate(
-            kind,
-            &input,
-            &form::sample::contract(),
-            &form::sample::sender(),
-        );
-        let draft = outcome
-            .draft
-            .ok_or_else(|| anyhow::anyhow!("Beispieldaten {kind:?} ungültig"))?;
-        let tex = match state
-            .templates
-            .render(&template, &draft.context, Some((&name, &text)))
-        {
-            Ok(tex) => tex,
-            Err(message) => return error(format!("{name}: {message}")),
-        };
-        match state.builder.build(&tex).await {
-            Ok(_) => {}
-            Err(BuildError::Latex(log)) => {
-                return error(format!(
-                    "{name} ergibt mit Beispieldaten für die {} kein PDF:\n{log}",
-                    kind.label()
-                ));
+        for mut input in form::sample::inputs(kind) {
+            input.sprache = language.into();
+            let outcome = form::evaluate(
+                kind,
+                &input,
+                &form::sample::contract(),
+                &form::sample::sender(),
+            );
+            let draft = outcome
+                .draft
+                .ok_or_else(|| anyhow::anyhow!("Beispieldaten {kind:?} ungültig"))?;
+            let tex = match state
+                .templates
+                .render(&template, &draft.context, Some((&name, &text)))
+            {
+                Ok(tex) => tex,
+                Err(message) => return error(format!("{name}: {message}")),
+            };
+            if let Some(message) = form::missing_procedure(&template, &draft.context, &tex) {
+                return error(message);
             }
-            Err(other) => return error(other.to_string()),
+            match state.builder.build(&tex).await {
+                Ok(_) => {}
+                Err(BuildError::Latex(log)) => {
+                    return error(format!(
+                        "{name} ergibt mit Beispieldaten für die {} kein PDF:\n{log}",
+                        kind.label()
+                    ));
+                }
+                Err(other) => return error(other.to_string()),
+            }
         }
     }
     let partial = path.with_extension("tex.neu");

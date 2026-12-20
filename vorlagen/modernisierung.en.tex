@@ -1,10 +1,13 @@
 <% extends "rahmen.en.tex" %>
-<# Rent increase after modernisation (§§ 559 to 559b BGB), in English. Required: text form,
+<# Rent increase after modernisation (§§ 559 to 559f BGB), in English. Required: text form,
    the increase is calculated from the costs incurred and explained according to §§ 559 and
    559a BGB. Payable from the beginning of the third month after receipt, six months later
    without a proper announcement (§ 555c BGB) or if the increase exceeds the announced one by
-   more than 10 %. #>
-<% block betreff %>Rent increase after modernisation (Section~559 BGB)<% endblock %>
+   more than 10 %. Under the simplified procedure, the letter must say that the increase was
+   calculated that way (§ 559c(3) sentence 2 BGB). #>
+<% set m = modernisierung %>
+<% set foerderung = m.heizung == "foerderung" %>
+<% block betreff %>Rent increase after modernisation (<% if m.vereinfacht and foerderung %>Sections~559e, 559c<% elif m.vereinfacht %>Section~559c<% elif foerderung %>Section~559e<% else %>Section~559<% endif %> BGB)<% endblock %>
 <% block inhalt %>
 << "we have" if absender.mehrere else "I have" >><% if modernisierung.abschluss %> completed by << modernisierung.abschluss|datum >><% else %> completed<% endif %> the following modernisation work, which also concerns your apartment<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %>:
 \begin{itemize}
@@ -12,24 +15,49 @@
 \item << massnahme >>
 <% endfor %>
 \end{itemize}
-Under Section~559 of the German Civil Code (BGB), the annual rent may be increased by 8~\% of the costs incurred for the apartment. Costs that would have been incurred for maintenance that was due anyway, and grants or other third-party funds (Section~559a BGB), have been deducted. The increase is calculated as follows:
+<% if foerderung %>
+<< "We have" if absender.mehrere else "I have" >> made use of public funding for the installation of this heating system. Under Section~559e of the German Civil Code (BGB), the annual rent may therefore be increased by 10~\% of the costs incurred for the apartment less third-party funds (Section~559a BGB).<% if not m.vereinfacht %> For maintenance that would have been necessary anyway, <% if m.kosten_fossil %>a flat 15~\% of the costs has been deducted, and the actual share for the part of the system that runs on gas, heating oil or liquid gas (<< m.kosten_fossil|euro >>) (Section~559e(2) BGB).<% else %>a flat 15~\% of the costs has been deducted (Section~559e(2) BGB).<% endif %><% endif %>
+
+<% elif m.vereinfacht %>
+Under Section~559 of the German Civil Code (BGB), the annual rent may be increased by 8~\% of the costs incurred for the apartment. Grants or other third-party funds (Section~559a BGB) have been deducted.
+<% else %>
+Under Section~559 of the German Civil Code (BGB), the annual rent may be increased by 8~\% of the costs incurred for the apartment. Costs that would have been incurred for maintenance that was due anyway, and grants or other third-party funds (Section~559a BGB), have been deducted.
+<% endif %>
+<% if m.vereinfacht %>
+\textbf{The rent increase has been calculated under the simplified procedure (vereinfachtes Verfahren) pursuant to Section~559c BGB.} Costs of << m.geltend|euro >> are claimed for the apartment; the maximum is <% if m.frueher_geltend %><< m.kostengrenze|euro >> after deducting the costs of << m.frueher_geltend|euro >> claimed in the last five years<% else %><< m.kostengrenze|euro >><% endif %>. A flat 30~\% has been deducted from them for maintenance that would have been necessary anyway.
+<% endif %>
+<% if m.halbiert %>
+There is no proof that the heat pump has a seasonal performance factor of at least 2.5; therefore only half of the costs is applied (Section~559f(2) BGB).
+<% endif %>
+The increase is calculated as follows:
 
 \begin{center}
 \begin{tabular}{@{}lr@{}}
 \toprule
 Costs of the work & << modernisierung.kosten|euro >> \\
-<% if modernisierung.instandhaltung %>
-less maintenance share (Section~559(2) BGB) & $-$\,<< modernisierung.instandhaltung|euro >> \\
+<% if m.vereinfacht and not foerderung and m.drittmittel %>
+less third-party funds (Section~559a BGB) & $-$\,<< m.drittmittel|euro >> \\
 <% endif %>
-<% if modernisierung.drittmittel %>
-less third-party funds (Section~559a BGB) & $-$\,<< modernisierung.drittmittel|euro >> \\
+<% if m.pauschal %>
+less flat maintenance share of << m.pauschale >>~\% (<< "Section~559c(1)"|safe if m.vereinfacht else "Section~559e(2)"|safe >> BGB) & $-$\,<< m.pauschal|euro >> \\
+<% endif %>
+<% if m.instandhaltung_konkret %>
+less maintenance share (Section~559(2) BGB) & $-$\,<< m.instandhaltung_konkret|euro >> \\
+<% endif %>
+<% if m.drittmittel and (foerderung or not m.vereinfacht) %>
+less third-party funds (Section~559a BGB) & $-$\,<< m.drittmittel|euro >> \\
+<% endif %>
+<% if m.halbiert %>
+\midrule
+Remaining costs & << m.verbleibend|euro >> \\
+half of them (Section~559f(2) BGB) & << m.umlagefaehig|euro >> \\
 <% endif %>
 \midrule
 Eligible costs & << modernisierung.umlagefaehig|euro >> \\
 <% if modernisierung.flaeche_gesamt %>
 Share of your apartment: << modernisierung.flaeche|zahl >>~m² of << modernisierung.flaeche_gesamt|zahl >>~m² & << modernisierung.anteil|euro >> \\
 <% endif %>
-8~\% per year & << modernisierung.jaehrlich|euro >> \\
+<< m.satz >>~\% per year & << modernisierung.jaehrlich|euro >> \\
 per month & << modernisierung.monatlich|euro >> \\
 <% if modernisierung.gekappt %>
 at most under the cap & << (modernisierung.kappung - modernisierung.bisher_umgelegt)|euro >> \\
@@ -40,7 +68,7 @@ Increase per month & \textbf{<< miete.erhoehung|euro >>} \\
 \end{tabular}
 \end{center}
 
-<% if modernisierung.gekappt %>Under Section~559(3a) BGB, the rent may rise by at most << modernisierung.kappung_qm|euro >> per square metre of living area per month within six years after modernisations, for your apartment by << modernisierung.kappung|euro >><% if modernisierung.bisher_umgelegt %>, of which << modernisierung.bisher_umgelegt|euro >> has already been used<% endif %>. The increase is therefore limited to this amount. <% endif %><% if modernisierung.flaeche_gesamt %>The costs have been distributed among the apartments concerned by living area (Section~559(3) BGB). <% endif %>You are welcome to inspect the receipts by appointment.
+<% if modernisierung.gekappt %>Under <% if m.kappung_heizung %><< "Section~559e(3)"|safe if foerderung else "Section~559(3a) sentence~3"|safe >><% else %>Section~559(3a)<% endif %> BGB, the rent may rise by at most << modernisierung.kappung_qm|euro >> per square metre of living area per month within six years after <% if m.kappung_heizung %>the installation of a heating system<% else %>modernisations<% endif %>, for your apartment by << modernisierung.kappung|euro >><% if modernisierung.bisher_umgelegt %>, of which << modernisierung.bisher_umgelegt|euro >> has already been used<% endif %>. The increase is therefore limited to this amount. <% endif %><% if modernisierung.flaeche_gesamt %>The costs have been distributed among the apartments concerned by living area (Section~559(3) BGB). <% endif %>You are welcome to inspect the receipts by appointment.
 
 The increased rent is payable from \textbf{<< ab|datum >>} (Section~559b(2) BGB). Your monthly rent will then be:
 
@@ -64,7 +92,13 @@ Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} 
 
 Please transfer the new amount from << ab|monat >><% if absender.iban %> to the account with IBAN << absender.iban >> as before<% endif %> and adjust any standing order in good time.
 
+<% if m.vereinfacht and not m.heizung %>
+Under the simplified procedure, hardship under Section~559(4) BGB is not considered (Section~559c(1) sentence~3 BGB). In return, rent increases under Sections~559 and 559e BGB are generally excluded for five years after receipt of this letter (Section~559c(4) BGB).
+
+<% endif %>
+<% if not foerderung %>
 Under Section~561 BGB, you may terminate the tenancy extraordinarily because of this increase until the end of the second month after receipt of this letter, with effect from the end of the month after next; the increase then does not take effect.
+<% endif %>
 
 Please note: This letter is written in English for your convenience. In case of doubt, German law applies.
 <% endblock %>
