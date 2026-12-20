@@ -144,6 +144,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.24.0 (2026-12-20)
+
+- Modernisierung: vereinfachtes Verfahren nach § 559c BGB wählbar (bis 10.000 € je Wohnung, pauschal 30 % Erhaltung, Anrechnung früherer Kosten, Sperre für fünf Jahre)
+- Modernisierung: Heizungstausch nach § 559e BGB mit Förderung (10 %, pauschal 15 % Erhaltung) und nach § 559 BGB ohne, höchstens 0,50 € je m² in sechs Jahren; Wärmepumpe ohne Nachweis zur Hälfte (§ 559f BGB)
+
 ### 0.23.0 (2026-12-20)
 
 - Staffel- und Indexmiete: Zusammensetzung der Miete im Formular in beliebig vielen Zeilen (Bezeichnung, Betrag, Einordnung, Komponente der Einheit), vorbelegt mit der Sollmiete, in Schreiben, Summen und beim Hinterlegen
