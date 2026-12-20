@@ -1,0 +1,5 @@
+<tr data-komponente>
+  <td><input name="staffel_monat" value="{{ r.step.monat|de }}" aria-label="Ab Monat" placeholder="MM/JJJJ" data-monat autocomplete="off"></td>
+  <td><input name="staffel_betrag" value="{{ r.step.betrag }}" inputmode="decimal" aria-label="Miete €" placeholder="0,00"></td>
+  <td><button class="link" type="submit" name="aktion" value="{{ r.remove }}" formnovalidate data-komponente-entfernen>Entfernen</button></td>
+</tr>

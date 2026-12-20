@@ -14,6 +14,8 @@ pub struct Amount {
     /// Teile der Kaltmiete für Komponenten der Einheit (Stellplatz, Küche, …), der Rest gehört
     /// zur Wohnung selbst
     pub parts: Vec<Part>,
+    /// Teile der Vorauszahlung, soweit beim Hinterlegen angegeben (rent_letters.compositions)
+    pub charges: Vec<Charge>,
     /// Indexmiete: Monat des Verbraucherpreisindex, auf dem die Kaltmiete beruht
     pub index_month: Option<Date>,
 }
@@ -25,13 +27,57 @@ impl Amount {
     }
 }
 
-/// Teil der Kaltmiete für eine Komponente (properties.unit_parts)
-#[derive(Clone, Debug)]
+/// Teil der Kaltmiete für eine Komponente
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
-    pub id: i32,
+    /// Komponente der Einheit (properties.unit_parts), `None`: frei benannt
+    pub id: Option<i32>,
     /// z. B. „Stellplatz 3“
     pub name: String,
     pub rent: i64,
+}
+
+impl Part {
+    /// Dieselbe Komponente: gleiche ID, ohne ID gleicher Name
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (self.id, other.id) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.name.to_lowercase() == other.name.to_lowercase(),
+        }
+    }
+}
+
+/// Teil der Vorauszahlung: weitere Vorauszahlung oder Pauschale
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Charge {
+    pub name: String,
+    /// "vorauszahlung" oder "pauschale"
+    pub art: String,
+    pub amount: i64,
+}
+
+impl Charge {
+    /// Name mit Art, wenn er sie nicht schon nennt: „Kabel (Pauschale)“
+    pub fn label(&self, language: &str) -> String {
+        let lower = self.name.to_lowercase();
+        let (known, text) = match (self.art == "pauschale", language == "en") {
+            (true, false) => (lower.contains("pauschal"), "Pauschale"),
+            (true, true) => (
+                lower.contains("pauschal") || lower.contains("flat"),
+                "flat rate",
+            ),
+            (false, false) => (lower.contains("vorauszahl"), "Vorauszahlung"),
+            (false, true) => (
+                lower.contains("vorauszahl") || lower.contains("advance"),
+                "advance payment",
+            ),
+        };
+        if known {
+            self.name.clone()
+        } else {
+            format!("{} ({text})", self.name)
+        }
+    }
 }
 
 /// Vertragsart ab einem Monat (rent_check.terms). Ohne Eintrag gilt standard.
@@ -374,6 +420,7 @@ mod tests {
             prepayment,
             reason: reason.into(),
             parts: Vec::new(),
+            charges: Vec::new(),
             index_month: None,
         }
     }

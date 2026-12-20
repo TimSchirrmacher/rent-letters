@@ -9,19 +9,19 @@ wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen
 
 \begin{center}
 \small
-\begin{tabular}{@{}lrr<% for teil in miete.teile %>r<% endfor %>rr@{}}
+\begin{tabular}{@{}lrr<% if staffel.spalten %><% for teil in miete.teile %>r<% endfor %><% else %>rr<% endif %>rr@{}}
 \toprule
-ab & \shortstack[r]{Netto-\\kaltmiete} & Änderung<% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %> & \shortstack[r]{Vorauszahlung\\Betriebskosten} & \shortstack[r]{Gesamt-\\miete} \\
+ab & \shortstack[r]{Netto-\\kaltmiete} & Änderung<% if staffel.spalten %><% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %><% else %> & \shortstack[r]{davon\\<< miete.teile[0].name >>} & \shortstack[r]{davon\\Komponenten}<% endif %> & <% if miete.nebenkosten_aufgeteilt %>\shortstack[r]{Betriebs-\\kosten}<% else %>\shortstack[r]{Vorauszahlung\\Betriebskosten}<% endif %> & \shortstack[r]{Gesamt-\\miete} \\
 \midrule
-bisher & << miete.alt|euro >> &<% for teil in miete.teile %> & << teil.alt|euro >><% endfor %> & << miete.vorauszahlung_alt|euro >> & << miete.gesamt_alt|euro >> \\
+bisher & << miete.alt|euro >> &<% if staffel.spalten %><% for teil in miete.teile %> & << teil.alt|euro >><% endfor %><% else %> & << miete.teile[0].alt|euro >> & << (miete.alt - miete.teile[0].alt)|euro >><% endif %> & << miete.vorauszahlung_alt|euro >> & << miete.gesamt_alt|euro >> \\
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & \textbf{<< stufe.kaltmiete|euro >>} & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
+<< stufe.ab|datum >> & \textbf{<< stufe.kaltmiete|euro >>} & <% if stufe.erhoehung > 0 %>+\,<< stufe.erhoehung|euro >><% elif stufe.erhoehung < 0 %><< stufe.erhoehung|euro >><% else %>--<% endif %><% if staffel.spalten %><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %><% else %> & << stufe.teile[0]|euro >> & << (stufe.kaltmiete - stufe.teile[0])|euro >><% endif %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
 
-Die Staffel betrifft nur die Nettokaltmiete<% if miete.teile|length > 1 %>; die Beträge für << miete.teile[1:]|map(attribute="name")|join(", ") >> bleiben gleich, die Änderung entfällt auf die Wohnung<% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt: Sie ist mit dem heutigen Betrag angesetzt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
+<% if not staffel.spalten %>Die Komponenten der Nettokaltmiete im Monat: <% for teil in miete.teile[1:] if teil.neu %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %><% if miete.nebenkosten_aufgeteilt %>Die Betriebskosten setzen sich derzeit zusammen aus: <% for posten in miete.nebenkosten if posten.neu %><< posten.name >> << posten.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %>Die Staffel betrifft nur die Nettokaltmiete<% set bleibend = miete.teile[1:]|selectattr("neu")|list %><% if bleibend %>; die Beträge für << bleibend|map(attribute="name")|join(", ") >> bleiben gleich, die Änderung entfällt auf die Wohnung<% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt: Sie ist mit dem heutigen Betrag angesetzt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
 
 Was bedeutet das für Sie? Sie wissen schon heute, welche Miete Sie in jedem Jahr der Laufzeit zahlen, und können fest damit planen. Steigen die Mieten in der Umgebung stärker, ändert das an Ihrer Miete nichts. Und auch wenn << "wir" if absender.mehrere else "ich" >> in dieser Zeit am Haus modernisiere<< "n" if absender.mehrere else "" >>, kommt keine zusätzliche Erhöhung auf Sie zu.
 
@@ -51,17 +51,17 @@ und << mieter >> \hfill(Mieter)\\
 \item Ab dem << ab|datum >> gilt eine Staffelmiete. Die monatliche Miete beträgt
 \begin{center}
 \small
-\begin{tabular}{@{}lr<% for teil in miete.teile %>r<% endfor %>rr@{}}
+\begin{tabular}{@{}lr<% if staffel.spalten %><% for teil in miete.teile %>r<% endfor %><% else %>rr<% endif %>rr@{}}
 \toprule
-ab & \shortstack[r]{Netto-\\kaltmiete}<% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %> & \shortstack[r]{Vorauszahlung\\Betriebskosten} & \shortstack[r]{Gesamt-\\miete} \\
+ab & \shortstack[r]{Netto-\\kaltmiete}<% if staffel.spalten %><% for teil in miete.teile %> & \shortstack[r]{davon\\<< teil.name >>}<% endfor %><% else %> & \shortstack[r]{davon\\<< miete.teile[0].name >>} & \shortstack[r]{davon\\Komponenten}<% endif %> & <% if miete.nebenkosten_aufgeteilt %>\shortstack[r]{Betriebs-\\kosten}<% else %>\shortstack[r]{Vorauszahlung\\Betriebskosten}<% endif %> & \shortstack[r]{Gesamt-\\miete} \\
 \midrule
 <% for stufe in staffel.stufen %>
-<< stufe.ab|datum >> & << stufe.kaltmiete|euro >><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
+<< stufe.ab|datum >> & << stufe.kaltmiete|euro >><% if staffel.spalten %><% for betrag in stufe.teile %> & << betrag|euro >><% endfor %><% else %> & << stufe.teile[0]|euro >> & << (stufe.kaltmiete - stufe.teile[0])|euro >><% endif %> & << stufe.vorauszahlung|euro >> & << stufe.gesamt|euro >> \\
 <% endfor %>
 \bottomrule
 \end{tabular}
 \end{center}
-Die Staffel gilt für die Nettokaltmiete. Die Vorauszahlung auf die Betriebskosten ist mit dem derzeitigen Betrag angegeben.
+<% if not staffel.spalten %>Die Komponenten der Nettokaltmiete im Monat: <% for teil in miete.teile[1:] if teil.neu %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %><% if miete.nebenkosten_aufgeteilt %>Die Betriebskosten setzen sich derzeit zusammen aus: <% for posten in miete.nebenkosten if posten.neu %><< posten.name >> << posten.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %>Die Staffel gilt für die Nettokaltmiete. Die Vorauszahlung auf die Betriebskosten ist mit dem derzeitigen Betrag angegeben.
 \item Die Miete bleibt jeweils mindestens ein Jahr unverändert. <% if staffel.bis %>Die Staffelmiete gilt bis einschließlich << staffel.bis|monat >>. <% endif %>Während ihrer Laufzeit ist eine Erhöhung nach den §§~558 bis 559b BGB ausgeschlossen.
 \item Vorauszahlungen auf die Betriebskosten bleiben unberührt und können wie bisher angepasst werden (§~560 BGB).
 \item Im Übrigen gilt der Mietvertrag unverändert fort.

@@ -16,9 +16,9 @@ Nettokaltmiete & << miete.alt|euro >> & << miete.neu|euro >> \\
 <% for teil in miete.teile %>
 \quad davon << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
 <% endfor %>
-<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
-Vorauszahlung auf die Betriebskosten & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
-<% endif %>
+<% for posten in miete.nebenkosten %>
+<< posten.name >> & << posten.alt|euro >> & << posten.neu|euro >> \\
+<% endfor %>
 \midrule
 Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
 \bottomrule

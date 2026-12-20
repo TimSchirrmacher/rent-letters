@@ -53,9 +53,9 @@ Net rent & << miete.alt|euro >> & << miete.neu|euro >> \\
 <% for teil in miete.teile %>
 \quad of which << teil.name >> & << teil.alt|euro >> & << teil.neu|euro >> \\
 <% endfor %>
-<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
-Advance payment for service charges & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
-<% endif %>
+<% for posten in miete.nebenkosten %>
+<< posten.name >> & << posten.alt|euro >> & << posten.neu|euro >> \\
+<% endfor %>
 \midrule
 Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
 \bottomrule

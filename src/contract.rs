@@ -5,8 +5,10 @@
 use tokio_postgres::{GenericClient, error::SqlState};
 
 use crate::{
+    components::UnitPart,
     date::Date,
     legal::{Amount, History, Part, Term},
+    rent::{self, Stored},
     vpi::{self, Vpi},
     web::AppError,
 };
@@ -25,6 +27,9 @@ pub struct Contract {
     pub area: Option<i64>,
     /// Komponenten der Einheit, z. B. „Stellplatz 3“, „Einbauküche“
     pub components: Vec<String>,
+    /// Komponenten der Einheit zur Auswahl im Formular, dazu inzwischen gelöschte, auf die eine
+    /// Sollmiete aufgeteilt ist
+    pub unit_parts: Vec<UnitPart>,
     pub history: History,
     pub today: Date,
     /// Amtlicher Verbraucherpreisindex, `None` ohne index-sync
@@ -459,12 +464,25 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
             amount.1.parts.push(part);
         }
     }
+    let mut amounts: Vec<Amount> = amounts.into_iter().map(|(_, amount)| amount).collect();
     let terms = terms(db, Some(id)).await?;
     let unit_id: Option<i32> = row.get(13);
-    let components = match unit_id {
+    let mut unit_parts = match unit_id {
         Some(unit) => components(db, unit).await?,
         None => Vec::new(),
     };
+    let components = unit_parts.iter().map(|part| part.name.clone()).collect();
+    for part in amounts.iter().flat_map(|amount| &amount.parts) {
+        if let Some(id) = part.id
+            && !unit_parts.iter().any(|other| other.id == id)
+        {
+            unit_parts.push(UnitPart {
+                id,
+                name: part.name.clone(),
+            });
+        }
+    }
+    rent::attach(&mut amounts, &compositions(db, id).await?);
     let date = |index: usize| row.get::<_, Option<&str>>(index).and_then(Date::parse);
     let today = date(12).ok_or_else(|| anyhow::anyhow!("Datum der Datenbank unlesbar"))?;
     Ok(Some(Contract {
@@ -479,10 +497,11 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         city: row.get(8),
         area: row.get(9),
         components,
+        unit_parts,
         history: History {
             start: date(10).unwrap_or(today),
             end: date(11),
-            amounts: amounts.into_iter().map(|(_, amount)| amount).collect(),
+            amounts,
             terms: terms.into_iter().map(|(_, term)| term).collect(),
         },
         today,
@@ -525,6 +544,7 @@ async fn amounts(
                     prepayment: row.get(3),
                     reason: row.get(4),
                     parts: Vec::new(),
+                    charges: Vec::new(),
                     index_month: row.get::<_, Option<&str>>(5).and_then(Date::parse),
                 },
             ))
@@ -591,7 +611,7 @@ async fn parts(db: &impl GenericClient, contract: i32) -> Result<Vec<(i32, Date,
                 row.get(0),
                 Date::parse(row.get(1))?,
                 Part {
-                    id: row.get(2),
+                    id: Some(row.get(2)),
                     name: row.get(3),
                     rent: row.get(4),
                 },
@@ -600,18 +620,46 @@ async fn parts(db: &impl GenericClient, contract: i32) -> Result<Vec<(i32, Date,
         .collect())
 }
 
-/// Namen der Komponenten einer Einheit (properties.unit_parts)
-async fn components(db: &impl GenericClient, unit: i32) -> Result<Vec<String>, AppError> {
+/// Frei benannte Teile der Sollmieten aus früheren Schreiben (rent_letters.compositions)
+async fn compositions(db: &impl GenericClient, contract: i32) -> Result<Vec<Stored>, AppError> {
+    Ok(db
+        .query(
+            "SELECT to_char(valid_from, 'YYYY-MM-DD'), round(base_rent * 100)::bigint,
+                    round(prepayment * 100)::bigint, items
+             FROM rent_letters.compositions WHERE contract_id = $1",
+            &[&contract],
+        )
+        .await?
+        .iter()
+        .filter_map(|row| {
+            Some(Stored {
+                from: Date::parse(row.get(0))?,
+                base: row.get(1),
+                prepayment: row.get(2),
+                items: row.get(3),
+            })
+        })
+        .collect())
+}
+
+/// Komponenten einer Einheit (properties.unit_parts)
+async fn components(db: &impl GenericClient, unit: i32) -> Result<Vec<UnitPart>, AppError> {
     match db
         .query(
-            "SELECT name FROM properties.unit_parts WHERE unit_id = $1
+            "SELECT id, name FROM properties.unit_parts WHERE unit_id = $1
              ORDER BY array_position(ARRAY['parking', 'garage', 'kitchen', 'furniture',
                                            'garden', 'other'], kind), name",
             &[&unit],
         )
         .await
     {
-        Ok(rows) => Ok(rows.iter().map(|row| row.get(0)).collect()),
+        Ok(rows) => Ok(rows
+            .iter()
+            .map(|row| UnitPart {
+                id: row.get(0),
+                name: row.get(1),
+            })
+            .collect()),
         Err(error) if is_missing_access(&error) => Ok(Vec::new()),
         Err(error) => Err(error.into()),
     }

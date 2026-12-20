@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ label }}: {{ tenant }}{% endblock %}
 {% block content %}
+<script src="/objekte/schreiben/static/komponenten.js?v={{ "{:x}"|format(crate::web::KOMPONENTEN_VERSION) }}" defer></script>
 <div class="toolbar">
   <div>
     <h1>{{ label }}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "staffel" %}Keine Mieterhöhung: Die Stufen einer Staffelmiete sind schon im Mietvertrag vereinbart und gelten von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur an die nächste Stufe. Vorgeschlagen ist die nächste Stufe aus der Eingangskontrolle.{% else if art == "index" %}Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).{% else if art == "staffelvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Staffelmiete (§ 557a BGB): Die Kaltmiete steigt zu festen Terminen um feste Beträge, jede Stufe gilt mindestens ein Jahr. Solange sind Erhöhungen auf die Vergleichsmiete und nach Modernisierung ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Vertragsart und die Stufen als Sollmieten in die Eingangskontrolle ein.</span>{% else if art == "indexvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Indexmiete (§ 557b BGB): Die Kaltmiete folgt dem Verbraucherpreisindex, angepasst wird höchstens einmal im Jahr. Erhöhungen auf die Vergleichsmiete sind dann ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Indexmiete als Vertragsart in die Eingangskontrolle ein.</span>{% else if art == "frei" %}<span>Ein Schreiben mit eigenem Betreff und Text, z. B. eine Ankündigung von Handwerkern oder eine Mitteilung zum Haus. Absender, Empfänger und Anrede sind wie bei den anderen Schreiben vorbelegt.</span><span>Es geht bei jeder Vertragsart, prüft keine Fristen und trägt nichts in die Eingangskontrolle ein.</span>{% else if art == "modernisierung" %}<span>Nach einer Modernisierung darf die jährliche Miete um 8 % der für die Wohnung aufgewendeten Kosten steigen (§ 559 BGB). Abgezogen werden Kosten für ohnehin fällige Erhaltung und Drittmittel wie Zuschüsse (§ 559a BGB); Kosten für mehrere Wohnungen werden angemessen verteilt, hier nach Wohnfläche.</span><span>Kappung: in sechs Jahren höchstens 3 € je m² im Monat, bei einer Miete unter 7 €/m² höchstens 2 €/m² (§ 559 Abs. 3a BGB). Die neue Miete gilt ab dem dritten Monat nach Zugang, ohne Ankündigung nach § 555c BGB sechs Monate später (§ 559b BGB). Nur bei einem normalen Mietvertrag, bei Staffel- und Indexmiete nicht wählbar.</span>{% else %}Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).{% endif %}</span></span> <span class="muted">· {{ tenant }}</span></h1>
@@ -52,6 +53,7 @@
 {% endif %}
 
 <form class="panel stack" method="post" action="{{ action }}">
+  <button type="submit" name="aktion" value="pruefen" class="default-submit" tabindex="-1" aria-hidden="true">Prüfen</button>
   <fieldset>
     <legend>Brief</legend>
     <div class="fields">
@@ -102,7 +104,6 @@
       {% if art == "staffelvereinbarung" %}
       <label><span>Vereinbarung ab (Monat, optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Leer: ab der ersten Stufe. Ab diesem Monat steht die Staffelmiete als Vertragsart in der Eingangskontrolle.</span></span></span><input name="ab" value="{{ input.ab|de }}" placeholder="erste Stufe" data-monat autocomplete="off"></label>
       <label><span>Staffel bis (Monat, optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Letzter Monat der Staffelmiete, danach gelten wieder die gesetzlichen Regeln. Leer: sie endet mit der letzten Stufe. Bis dahin sind andere Erhöhungen ausgeschlossen.</span></span></span><input name="laufzeit_bis" value="{{ input.laufzeit_bis|de }}" placeholder="letzte Stufe" data-monat autocomplete="off"></label>
-      <label class="wide"><span>Stufen, je Zeile Monat und Kaltmiete<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Zum Beispiel „03/2027 850,00“ oder „03/2027: 850 €“. Die Kaltmiete der Stufe als Betrag in Euro, nicht als Prozent. Zwischen zwei Stufen mindestens ein Jahr (§ 557a Abs. 2 BGB).</span></span></span><textarea name="staffeln" rows="4" required>{{ input.staffeln }}</textarea></label>
       {% else if art == "indexvereinbarung" %}
       <label>Indexmiete ab (Monat) <input name="ab" value="{{ input.ab|de }}" placeholder="MM/JJJJ" required data-monat autocomplete="off"></label>
       <label><span>Basisjahr des Index<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if official.is_empty() %}Werte des Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte). Amtliche Werte erscheinen hier, sobald index-sync sie abgerufen hat.{% else %}Amtliche Werte: {{ official }}. Ein leeres Wertfeld nimmt den amtlichen Wert des Monats. Bisheriger und neuer Wert kommen aus derselben Reihe, auch nach einer Umstellung des Basisjahrs. Ein anderes Basisjahr rechnet die Reihe um: jeder Wert mal 100 durch den Durchschnitt der zwölf Monate dieses Jahres, auf eine Stelle gerundet; das kann in der letzten Stelle von der amtlichen Reihe abweichen.{% endif %}</span></span></span><input name="index_basis" value="{{ input.index_basis }}" maxlength="4" inputmode="numeric" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="main" hx-target="main" hx-swap="outerHTML"></label>
@@ -114,7 +115,7 @@
       <label>Kaltmiete der Stufe in € <input name="neue_kaltmiete" value="{{ input.neue_kaltmiete }}" inputmode="decimal" required></label>
       {% else %}
       <label><span>Stufe ab<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Die künftigen Stufen aus der Eingangskontrolle und die letzte Erhöhung. Die Kaltmiete kommt aus der Sollmiete der Stufe. Fehlt eine Stufe, sie zuerst in der Eingangskontrolle eintragen.</span></span></span>
-        <select name="ab" required hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#staffel-computed" hx-target="#staffel-computed" hx-swap="outerHTML">
+        <select name="ab" required hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#staffel-computed" hx-target="#staffel-computed" hx-select-oob="#miete-summe" hx-swap="outerHTML">
           {% if input.ab.is_empty() %}<option value="">bitte wählen</option>{% endif %}
           {% for o in steps %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
         </select>
@@ -192,6 +193,55 @@
       </table>
     </div>
     {% endif %}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  {% if art == "staffelvereinbarung" || art == "indexvereinbarung" || art == "staffel" || art == "index" %}
+  <fieldset id="zusammensetzung">
+    <legend>Zusammensetzung der {% if art == "index" %}bisherigen {% endif %}Miete<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Vorbelegt mit der Sollmiete des Mietverhältnisses aus der Eingangskontrolle.</span>{% if art == "staffelvereinbarung" %}<span>Grundmiete und Komponenten ergeben die Nettokaltmiete bis zur ersten Stufe. Die Stufen gelten für die ganze Nettokaltmiete: Die Komponenten bleiben gleich, die Grundmiete trägt die Änderung.</span>{% else if art == "indexvereinbarung" %}<span>Grundmiete und Komponenten ergeben die Nettokaltmiete, mit der die Indexmiete beginnt. Weicht sie von der bisherigen ab, trägt Hinterlegen sie als neue Sollmiete ein.</span>{% else if art == "index" %}<span>Die bisherige Nettokaltmiete steht fest, die Komponenten teilen sie auf; der Rest ist die Grundmiete. Alle Teile ändern sich im selben Verhältnis wie der Index.</span>{% else %}<span>Die Nettokaltmiete der Stufe steht fest, die Komponenten teilen sie auf; der Rest ist die Grundmiete.</span>{% endif %}</span></span></legend>
+    <input type="hidden" name="zusammensetzung" value="{{ input.zusammensetzung }}">
+    <div class="miete" hx-post="{{ action }}" hx-trigger="input delay:300ms" hx-vals='{"aktion": "vorschau"}' hx-select="#miete-summe" hx-target="#miete-summe" hx-swap="outerHTML" hx-sync="this:replace">
+      {% if art == "staffelvereinbarung" || art == "indexvereinbarung" %}
+      <div class="fields">
+        <label>Grundmiete € <input name="grundmiete" value="{{ input.grundmiete }}" inputmode="decimal" required></label>
+        <label><span>Vorauszahlung Betriebskosten €<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Ohne die Vorauszahlungen und Pauschalen unter den Komponenten. Eine Änderung trägt Hinterlegen in der Eingangskontrolle ein.</span></span></span><input name="vorauszahlung" value="{{ input.vorauszahlung }}" inputmode="decimal" placeholder="0,00"></label>
+      </div>
+      {% endif %}
+      <div class="komponenten" id="komponenten" data-komponenten>
+        <span class="komponenten-titel">{% if art == "staffelvereinbarung" || art == "indexvereinbarung" %}Weitere Komponenten der Miete{% else %}Davon Komponenten{% endif %}<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Beliebig viele monatliche Beträge, z. B. Garage, Stellplatz, Küche, Möblierung oder eine Betriebskostenpauschale. Sie stehen einzeln in der Aufstellung im Schreiben.</span><span>Einordnung „Nettokaltmiete“: Teil der Miete ohne Betriebskosten. „Betriebskostenvorauszahlung“ und „Betriebskostenpauschale“ gehören zur Vorauszahlung.</span>{% if !unit_parts.is_empty() %}<span>„Komponente der Einheit“ verbindet den Betrag mit der Komponente aus Objekte, so steht er auch in der Eingangskontrolle einzeln. Ohne Bezeichnung gilt ihr Name.</span>{% endif %}<span>Ohne Komponente der Einheit zählt der Betrag in der Eingangskontrolle zur Wohnung und steht dort im Vermerk. Weitere Schreiben übernehmen ihn nach dem Hinterlegen.</span></span></span></span>
+        <div class="table-wrap"{% if component_rows.is_empty() %} hidden{% endif %} data-komponenten-tabelle>
+        <table>
+          <thead><tr><th>Bezeichnung</th><th>Betrag €</th><th>Einordnung</th>{% if !unit_parts.is_empty() %}<th>Komponente der Einheit</th>{% endif %}<th></th></tr></thead>
+          <tbody data-komponenten-zeilen>
+            {% for r in component_rows %}{% include "component_row.html" %}{% endfor %}
+          </tbody>
+        </table>
+        </div>
+        <template data-komponente-vorlage>{% let r = component_blank %}{% include "component_row.html" %}</template>
+        <div class="actions">
+          <button type="submit" class="secondary" name="aktion" value="komponente-neu" formnovalidate data-komponente-neu>+ Komponente</button>
+          <span class="small" id="miete-summe">{% for (name, value) in rent_summary %}{% if !loop.first %} · {% endif %}{{ name }} {{ value }}{% endfor %}</span>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+  {% endif %}
+
+  {% if art == "staffelvereinbarung" %}
+  <fieldset id="stufen">
+    <legend>Stufen<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Je Stufe der Monat, ab dem sie gilt, und die ganze Nettokaltmiete als Betrag in Euro, nicht als Prozent, mit den Komponenten der Einordnung „Nettokaltmiete“. Zwischen zwei Stufen mindestens ein Jahr (§ 557a Abs. 2 BGB).</span></span></legend>
+    <div class="komponenten" data-komponenten>
+      <div class="table-wrap"{% if step_rows.is_empty() %} hidden{% endif %} data-komponenten-tabelle>
+      <table class="stufen">
+        <thead><tr><th>Ab Monat</th><th>Nettokaltmiete €</th><th></th></tr></thead>
+        <tbody data-komponenten-zeilen>
+          {% for r in step_rows %}{% include "step_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <template data-komponente-vorlage>{% let r = step_blank %}{% include "step_row.html" %}</template>
+      <div class="actions"><button type="submit" class="secondary" name="aktion" value="staffel-neu" formnovalidate data-komponente-neu>+ Stufe</button></div>
     </div>
   </fieldset>
   {% endif %}

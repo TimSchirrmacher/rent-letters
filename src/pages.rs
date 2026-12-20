@@ -14,6 +14,7 @@ use tokio_postgres::GenericClient;
 
 use crate::{
     builder::BuildError,
+    components::{self, UnitPart},
     contract::{self, Active, Contract, NO_ACCESS, Sender, is_missing_access},
     date::Date,
     exchange::{Cell, FormatQuery, Table},
@@ -21,7 +22,9 @@ use crate::{
     form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
     mail::{self, MailForm, Summary},
+    rent,
     session::encode,
+    steps,
     store::Store,
     tex::TEMPLATES,
     web::{self, AppError, PageResult, Shared, render},
@@ -70,6 +73,10 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/health", get(web::health))
         .route("/objekte/schreiben/static/app.css", get(web::css))
         .route("/objekte/schreiben/static/datum.js", get(web::datum))
+        .route(
+            "/objekte/schreiben/static/komponenten.js",
+            get(web::komponenten),
+        )
         .route("/objekte/schreiben/static/favicon.svg", get(web::favicon))
         .route("/objekte/schreiben/static/htmx.min.js", get(web::htmx))
 }
@@ -214,7 +221,7 @@ fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
         recorded: row.get(11),
         file: row.get(12),
         note: row.get(13),
-        inputs: serde_json::from_value(row.get(14)).unwrap_or_default(),
+        inputs: Input::from_json(row.get(14)),
         created: row.get(15),
         updated: row.get(16),
         automatic: row.get(17),
@@ -493,6 +500,16 @@ struct FormPage {
     /// Kaltmiete der gewählten Stufe und davor, leer ohne Auswahl
     step_new: String,
     step_old: String,
+    /// Zusammensetzung der Miete: Zeilen der Komponenten und eine leere als Vorlage
+    component_rows: Vec<components::Row>,
+    component_blank: components::Row,
+    component_kinds: [(&'static str, &'static str, &'static str); 3],
+    unit_parts: Vec<UnitPart>,
+    /// Summen darunter: Bezeichnung, Betrag
+    rent_summary: Vec<(String, String)>,
+    /// Staffelvereinbarung: Zeilen der Stufen und eine leere als Vorlage
+    step_rows: Vec<steps::Row>,
+    step_blank: steps::Row,
     /// Vergleichswohnungen aus dem eigenen Bestand: Einheit, Zeile, schon übernommen
     comparables: Vec<(i32, String, bool)>,
     /// Vergleichsmiete: berechnete Grenzen
@@ -583,12 +600,14 @@ fn index_rows(
 fn form_page(
     kind: Kind,
     contract: &Contract,
-    input: Input,
+    mut input: Input,
     outcome: Option<Outcome>,
     letter_id: Option<i32>,
     sender_ok: bool,
 ) -> PageResult {
     let month = contract.today.first_of_month();
+    // Ältere Schreiben: Zusammensetzung aus der Eingangskontrolle
+    input.fill_composition(kind, contract);
     let outcome = outcome.unwrap_or_default();
     let checked = !outcome.facts.is_empty() || !outcome.errors.is_empty();
     let action = match letter_id {
@@ -691,6 +710,17 @@ fn form_page(
             .next_possible(contract.today)
             .map(|possibility| possibility.describe(contract.today))
             .unwrap_or_default(),
+        component_rows: components::rows(&input.komponenten, input.aktion == components::ADD),
+        component_blank: components::rows(&[], true).remove(0),
+        component_kinds: components::KINDS,
+        unit_parts: contract.unit_parts.clone(),
+        rent_summary: if kind.has_composition() {
+            rent::summary(kind, &input, contract)
+        } else {
+            Vec::new()
+        },
+        step_rows: steps::rows(&input.stufen, input.aktion == steps::ADD),
+        step_blank: steps::rows(&[], true).remove(0),
         input,
         back: encode(&action),
         official: series
@@ -790,8 +820,9 @@ async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) ->
 async fn create(
     State(state): State<Shared>,
     Query(query): Query<NewQuery>,
-    Form(input): Form<Input>,
+    Form(fields): Form<Vec<(String, String)>>,
 ) -> PageResult {
+    let input = input_from(fields);
     let id = query.vertrag.ok_or(AppError::NotFound)?;
     let kind = Kind::from_slug(&query.art).ok_or(AppError::NotFound)?;
     submit(&state, id, kind, input, None).await
@@ -821,12 +852,29 @@ async fn edit_form(State(state): State<Shared>, Path(id): Path<i32>) -> PageResu
 async fn update(
     State(state): State<Shared>,
     Path(id): Path<i32>,
-    Form(input): Form<Input>,
+    Form(fields): Form<Vec<(String, String)>>,
 ) -> PageResult {
+    let input = input_from(fields);
     let db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
     drop(db);
     submit(&state, letter.contract_id, letter.kind, input, Some(id)).await
+}
+
+/// Formularfelder als Eingaben, die Zeilen der Komponenten und Stufen als Listen
+fn input_from(fields: Vec<(String, String)>) -> Input {
+    let (components, fields) = components::from_fields(fields);
+    let (steps, fields) = steps::from_fields(fields);
+    let map = fields
+        .into_iter()
+        .filter(|(key, _)| key != "komponenten" && key != "stufen")
+        .map(|(key, value)| (key, serde_json::Value::String(value)))
+        .collect();
+    let mut input: Input =
+        serde_json::from_value(serde_json::Value::Object(map)).unwrap_or_default();
+    input.komponenten = components;
+    input.stufen = steps;
+    input
 }
 
 /// Prüft das Formular und erzeugt bei „Erzeugen“ ohne Fehler das Schreiben
@@ -843,6 +891,7 @@ async fn submit(
     let contract = load_contract(&**db, contract_id).await?;
     let sender = contract::sender(&**db).await?;
     drop(db);
+    components::fill_names(&mut input.komponenten, &contract.unit_parts);
     let sender_ok = sender.is_complete();
     // Neue Schreiben nur in einer Art, die zur Vertragsart passt
     if letter_id.is_none()
@@ -869,8 +918,12 @@ async fn submit(
         }
         return form_page(kind, &contract, input, None, letter_id, sender_ok);
     }
-    // Neu berechnen nach geändertem Monat oder Zugang (htmx), ohne Prüfung
-    if input.aktion == "vorschau" {
+    // Neu berechnen nach geändertem Monat oder Zugang (htmx), ohne Prüfung. Ebenso Zeilen
+    // hinzufügen und entfernen ohne JavaScript.
+    if ["vorschau", components::ADD, steps::ADD].contains(&input.aktion.as_str())
+        || input.aktion.starts_with(components::REMOVE)
+        || input.aktion.starts_with(steps::REMOVE)
+    {
         return form_page(kind, &contract, input, None, letter_id, sender_ok);
     }
     if input.aktion != "erzeugen" {
@@ -925,7 +978,14 @@ pub(crate) async fn produce(
     };
 
     let mut db = state.db().await?;
-    let inputs = serde_json::to_value(input)?;
+    let inputs = serde_json::to_value(Input {
+        vorauszahlung_neu: if draft.prepayment_changed {
+            "ja".into()
+        } else {
+            String::new()
+        },
+        ..input.clone()
+    })?;
     // Die Stufe einer Staffelmiete steht schon in der Eingangskontrolle, die Erinnerung trägt
     // nichts ein
     let record = input.record() && kind.records();
@@ -1038,8 +1098,9 @@ const NO_WRITE: &str = "Die Eingangskontrolle nimmt noch keine Sollmieten und Ve
     sie einrichtet, oder ohne „In der Eingangskontrolle hinterlegen“ erzeugen.";
 
 /// Trägt Sollmieten mit ihrer Aufteilung und die Vertragsart in die Eingangskontrolle ein.
-/// Eine vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete, ihre Vorauszahlung und
-/// ein vorhandener Vermerk bleiben. Fehlt das Recht dazu, kommt eine Meldung statt eines Fehlers.
+/// Eine vorhandene Sollmiete im selben Monat bekommt die neue Kaltmiete. Ihr Vermerk bleibt,
+/// ihre Vorauszahlung auch, wenn die Vereinbarung sie nicht ändert. Was dort keinen Platz hat
+/// (siehe rent.rs), steht im Vermerk und in rent_letters.compositions. Fehlt das Recht dazu, kommt eine Meldung statt eines Fehlers.
 async fn record_entries(
     db: &impl GenericClient,
     contract_id: i32,
@@ -1059,24 +1120,52 @@ async fn write_entries(
 ) -> Result<(), tokio_postgres::Error> {
     for amount in &entries.amounts {
         let from = amount.from.iso();
-        db.execute(
-            "INSERT INTO rent_check.amounts AS a
+        let composition = rent::note(&amount.parts, &amount.charges);
+        let row = db
+            .query_one(
+                "INSERT INTO rent_check.amounts AS a
                  (contract_id, valid_from, base_rent, prepayment, reason, note)
-             VALUES ($1, $2::text::date, $3::bigint / 100.0, $4::bigint / 100.0, $5, $6)
+             VALUES ($1, $2::text::date, $3::bigint / 100.0, $4::bigint / 100.0, $5,
+                     trim($6::text || ' ' || $7::text))
              ON CONFLICT (contract_id, valid_from) DO UPDATE
              SET base_rent = excluded.base_rent, reason = excluded.reason,
-                 note = coalesce(nullif(a.note, ''), excluded.note)",
+                 prepayment = CASE WHEN $8::bool THEN excluded.prepayment ELSE a.prepayment END,
+                 note = trim(regexp_replace(coalesce(nullif(a.note, ''), $6::text),
+                                            '\\s*\\[Zusammensetzung: [^]]*\\]', '', 'g')
+                             || ' ' || $7::text)
+             RETURNING round(prepayment * 100)::bigint",
+                &[
+                    &contract_id,
+                    &from,
+                    &amount.base,
+                    &amount.prepayment,
+                    &entries.reason,
+                    &entries.note,
+                    &composition,
+                    &amount.replace_prepayment,
+                ],
+            )
+            .await?;
+        if amount.parts.is_empty() && amount.charges.is_empty() && !amount.replace_parts {
+            continue;
+        }
+        db.execute(
+            "INSERT INTO rent_letters.compositions
+                 (contract_id, valid_from, base_rent, prepayment, items)
+             VALUES ($1, $2::text::date, $3::bigint / 100.0, $4::bigint / 100.0, $5)
+             ON CONFLICT (contract_id, valid_from) DO UPDATE
+             SET base_rent = excluded.base_rent, prepayment = excluded.prepayment,
+                 items = excluded.items",
             &[
                 &contract_id,
                 &from,
                 &amount.base,
-                &amount.prepayment,
-                &entries.reason,
-                &entries.note,
+                &row.get::<_, i64>(0),
+                &rent::items(&amount.parts, &amount.charges),
             ],
         )
         .await?;
-        if amount.parts.is_empty() {
+        if amount.parts.is_empty() && !amount.replace_parts {
             continue;
         }
         db.execute(
@@ -1084,11 +1173,15 @@ async fn write_entries(
             &[&contract_id, &from],
         )
         .await?;
-        for (part, rent) in &amount.parts {
+        for part in &amount.parts {
+            // Frei benannte Teile gehören dort zur Wohnung
+            let Some(id) = part.id else {
+                continue;
+            };
             db.execute(
                 "INSERT INTO rent_check.amount_parts (contract_id, valid_from, part_id, rent)
                  VALUES ($1, $2::text::date, $3, $4::bigint / 100.0)",
-                &[&contract_id, &from, part, rent],
+                &[&contract_id, &from, &id, &part.rent],
             )
             .await?;
         }
@@ -1348,7 +1441,7 @@ async fn letter_view(
         agreement: letter.kind.is_agreement(),
         free: !letter.kind.has_rent(),
         subject: letter.inputs.betreff.trim().to_owned(),
-        steps: form::parse_steps(&letter.inputs.staffeln)
+        steps: steps::parse(&letter.inputs.stufen)
             .unwrap_or_default()
             .into_iter()
             .filter(|_| letter.kind == Kind::GraduatedAgreement)
@@ -1517,6 +1610,7 @@ async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult 
         old_base: letter.old_base,
         new_base: letter.new_base,
         prepayment: letter.prepayment,
+        prepayment_changed: letter.inputs.vorauszahlung_neu == "ja",
         note: letter.note.clone(),
         context: serde_json::Value::Null,
     };

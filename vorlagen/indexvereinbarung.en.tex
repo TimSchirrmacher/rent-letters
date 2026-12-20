@@ -7,7 +7,7 @@
 <% block inhalt %>
 as discussed, << "we propose" if absender.mehrere else "I propose" >> to agree on an index-linked rent (Indexmiete, Section~557b of the German Civil Code, BGB) for the rent<% if vertrag_vom %> under the lease dated << vertrag_vom|datum >><% endif %> from << ab|datum >>. The net rent excluding service charges then follows the consumer price index for Germany (VPI) published by the Federal Statistical Office: if the index changes, either party may request a corresponding adjustment, at the earliest one year after the last change in rent in each case. Increases to the local comparative rent are then excluded.
 
-The starting point is the current net rent of << miete.alt|euro >> and the VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points. At the start, your rent is made up as follows:
+The starting point is <% if miete.neu != miete.bisher %>a net rent of << miete.neu|euro >> (previously << miete.bisher|euro >>)<% else %>the current net rent of << miete.neu|euro >><% endif %> and the VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points. At the start, your rent is made up as follows:
 
 \begin{center}
 \begin{tabular}{@{}lr@{}}
@@ -16,7 +16,9 @@ Net rent & << miete.neu|euro >> \\
 <% for teil in miete.teile %>
 \quad of which << teil.name >> & << teil.neu|euro >> \\
 <% endfor %>
-Advance payment for service charges & << miete.vorauszahlung|euro >> \\
+<% for posten in miete.nebenkosten %>
+<< posten.name >> & << posten.neu|euro >> \\
+<% endfor %>
 \midrule
 Total rent & << miete.gesamt_neu|euro >> \\
 \bottomrule
@@ -52,7 +54,7 @@ and << mieter >> \hfill(tenant)\\
 concerning the rental property << mietsache >>.
 
 \begin{enumerate}
-\item From << ab|datum >>, the net rent excluding service charges is determined by the consumer price index for Germany published by the Federal Statistical Office (index-linked rent). Initially it amounts to << miete.alt|euro >> per month<% if miete.teile|length > 1 %> (of which <% for teil in miete.teile %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>)<% endif %>; in addition, there is the advance payment for service charges of currently << miete.vorauszahlung|euro >>, together << miete.gesamt_neu|euro >>. The base value is the index (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points.
+\item From << ab|datum >>, the net rent excluding service charges is determined by the consumer price index for Germany published by the Federal Statistical Office (index-linked rent). Initially it amounts to << miete.neu|euro >> per month<% if miete.teile|length > 1 %> (of which <% for teil in miete.teile %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>)<% endif %>; in addition, there is <% if miete.nebenkosten_aufgeteilt %>currently <% for posten in miete.nebenkosten %><< posten.name >> << posten.neu|euro >><% if not loop.last %>, <% endif %><% endfor %><% else %>the advance payment for service charges of currently << miete.vorauszahlung|euro >><% endif %>, together << miete.gesamt_neu|euro >>. The base value is the index (<< index.basis >>~=~100) for << index.alt_monat|monat >> of << index.alt|zahl >> points.
 \item If the index changes, either party may request a corresponding adjustment of the rent by a declaration in text form. The declaration states the change in the index and the new rent or the increase as an amount of money. The adjusted rent is payable from the beginning of the month after next following receipt of the declaration.
 \item Apart from increases under Sections~559 to 560 BGB, the rent remains unchanged for at least one year each time. An increase under Section~558 BGB is excluded; an increase under Section~559 BGB is only permitted where the landlord has carried out building work due to circumstances for which he is not responsible.
 \item Advance payments for service charges are not affected and may be adjusted as before (Section~560 BGB).

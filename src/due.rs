@@ -333,6 +333,7 @@ mod tests {
             prepayment: 20_000,
             reason: reason.into(),
             parts: Vec::new(),
+            charges: Vec::new(),
             index_month: None,
         }
     }

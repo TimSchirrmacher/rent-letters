@@ -204,6 +204,9 @@ fn next_letter(contract: &Contract, letters: &[Letter], settings: &Settings) -> 
                 last_of(&[Kind::Index, Kind::IndexAgreement]),
             );
             input.zugang = deadline.max(today).iso();
+            // Die Zusammensetzung der Miete zu diesem Zugang
+            input.zusammensetzung.clear();
+            input.fill_composition(Kind::Index, contract);
             input.hinterlegen = String::new();
             input.aktion = "erzeugen".into();
             // Automatisch nur Erhöhungen: eine Senkung verlangt der Mieter, sie bleibt manuell

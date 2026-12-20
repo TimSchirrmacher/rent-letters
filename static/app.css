@@ -605,3 +605,20 @@ label.inline { flex-direction: row; align-items: center; gap: 8px; font-size: 14
 a.chip.failed { text-decoration: none; }
 .notice.mail-sent { color: var(--in); background: var(--ok); }
 details.mail-form form { margin: 0; }
+
+[hidden] { display: none !important; }
+
+/* Weitere Komponenten der Miete: Zeilen mit Bezeichnung, Betrag und Einordnung */
+.komponenten { display: grid; gap: 8px; min-width: 0; }
+.komponenten-titel { font-size: 12px; color: var(--muted); }
+.komponenten .table-wrap[hidden] { display: none; }
+.komponenten th, .komponenten td { padding: 6px 8px; vertical-align: middle; }
+.komponenten input, .komponenten select { width: 100%; min-width: 90px; }
+.komponenten td:first-child input { min-width: 150px; }
+.komponenten table.stufen { width: auto; }
+
+/* Zusammensetzung der Miete: Summen unter den Zeilen */
+.miete { display: grid; gap: 12px; min-width: 0; }
+
+/* Enter in einem Feld prüft, statt eine Zeile hinzuzufügen oder zu entfernen */
+.default-submit { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

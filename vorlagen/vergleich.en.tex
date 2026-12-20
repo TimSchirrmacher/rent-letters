@@ -60,9 +60,9 @@ Net rent for the apartment & << vergleich.wohnung_alt|euro >> & << vergleich.woh
 Rent for << vergleich.zuschlag_text >> & << vergleich.zuschlag|euro >> & << vergleich.zuschlag|euro >> \\
 Total net rent & << miete.alt|euro >> & << miete.neu|euro >> \\
 <% endif %>
-<% if miete.vorauszahlung or miete.vorauszahlung_alt %>
-Advance payment for service charges & << miete.vorauszahlung_alt|euro >> & << miete.vorauszahlung|euro >> \\
-<% endif %>
+<% for posten in miete.nebenkosten %>
+<< posten.name >> & << posten.alt|euro >> & << posten.neu|euro >> \\
+<% endfor %>
 \midrule
 Total rent & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>} \\
 \bottomrule

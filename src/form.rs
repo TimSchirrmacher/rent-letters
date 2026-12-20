@@ -4,10 +4,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
+    components::Component,
     contract::{Contract, Sender},
     date::Date,
     format::{euro, parse_amount},
-    legal::{self, History},
+    legal::{self, Charge, History, Part},
+    rent::{self, Rent, carried_parts},
+    steps::{self, Step},
     vpi::Vpi,
 };
 
@@ -161,6 +164,14 @@ impl Kind {
         matches!(self, Self::GraduatedAgreement | Self::IndexAgreement)
     }
 
+    /// Mit der Zusammensetzung der Miete im Formular: alles zu Staffel- und Indexmiete
+    pub fn has_composition(self) -> bool {
+        matches!(
+            self,
+            Self::Graduated | Self::Index | Self::GraduatedAgreement | Self::IndexAgreement
+        )
+    }
+
     /// Die Fristen hängen am Zugang beim Mieter
     pub fn needs_receipt(self) -> bool {
         matches!(self, Self::Index | Self::Comparable | Self::Modernization)
@@ -206,10 +217,26 @@ pub struct Input {
     pub index_alt_monat: String,
     pub index_neu: String,
     pub index_neu_monat: String,
-    // Staffelvereinbarung: eine Stufe je Zeile, „2027-03 850,00“
+    // Staffelvereinbarung
+    pub stufen: Vec<Step>,
+    /// Bis 0.22: eine Stufe je Zeile als Text, „2027-03 850,00“. Beim Laden in `stufen`
+    /// übernommen ([`Input::from_json`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub staffeln: String,
     /// Letzter Monat der Staffelmiete, leer = mit der letzten Stufe
     pub laufzeit_bis: String,
+    // Zusammensetzung der Miete bei Staffel- und Indexmiete, siehe rent.rs
+    /// "ja", wenn die folgenden Felder belegt sind. Leer bei Schreiben bis 0.22, dann gelten
+    /// die Werte der Eingangskontrolle ([`Input::fill_composition`]).
+    pub zusammensetzung: String,
+    /// Nur bei Vereinbarungen eine Eingabe, sonst der Rest der Nettokaltmiete
+    pub grundmiete: String,
+    /// Vorauszahlung ohne die Komponenten, nur bei Vereinbarungen eine Eingabe
+    pub vorauszahlung: String,
+    pub komponenten: Vec<Component>,
+    /// "ja": Die Vereinbarung ändert die Vorauszahlung, Hinterlegen trägt sie ein. Setzt der
+    /// Server beim Erzeugen.
+    pub vorauszahlung_neu: String,
     // Vergleichsmiete
     pub flaeche: String,
     pub zuschlag: String,
@@ -266,6 +293,16 @@ pub struct Input {
 }
 
 impl Input {
+    /// Gespeicherte Eingaben; der frühere Text mit den Stufen einer Staffel wird zu Zeilen
+    pub fn from_json(value: Value) -> Self {
+        let mut input: Self = serde_json::from_value(value).unwrap_or_default();
+        if input.stufen.is_empty() {
+            input.stufen = steps::from_lines(&input.staffeln);
+        }
+        input.staffeln.clear();
+        input
+    }
+
     /// Daten und Monate aus den Eingabefeldern mit Kalender (TT.MM.JJJJ, MM/JJJJ) wie bisher
     /// gespeichert als JJJJ-MM-TT und JJJJ-MM. Was sich nicht lesen lässt, bleibt für die
     /// Fehlermeldung stehen.
@@ -394,6 +431,8 @@ impl Input {
                 | Kind::Free => {}
             }
         }
+        // Die Zusammensetzung kommt unten aus der Eingangskontrolle
+        input.zusammensetzung.clear();
         // Stammdaten des Mietverhältnisses gehen dem letzten Schreiben vor
         if !contract.lease_date.is_empty() {
             input.vertrag_vom.clone_from(&contract.lease_date);
@@ -439,10 +478,9 @@ impl Input {
                 // Drei Stufen im Jahresabstand, frühestens ein Jahr nach der letzten Änderung
                 let since = contract.history.unchanged_since(month.add_months(1));
                 let first = month.add_months(2).max(since.add_months(12));
-                input.staffeln = (0..3)
-                    .map(|year| format!("{} ", first.add_months(12 * year).short_month()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                input.stufen = (0..3)
+                    .map(|year| Step::new(&first.add_months(12 * year).iso_month(), ""))
+                    .collect();
             }
             Kind::Modernization => {
                 input.mod_angekuendigt = "ja".into();
@@ -480,6 +518,7 @@ impl Input {
                 }
             }
         }
+        input.fill_composition(kind, contract);
         input
     }
 }
@@ -551,6 +590,8 @@ pub struct Draft {
     pub old_base: i64,
     pub new_base: i64,
     pub prepayment: i64,
+    /// Die Vereinbarung ändert die Vorauszahlung
+    pub prepayment_changed: bool,
     /// Vermerk zur Sollmiete in der Eingangskontrolle
     pub note: String,
     /// Daten für die Vorlage
@@ -664,6 +705,15 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         composition: Vec::new(),
         limits: None,
     };
+    // Schreiben bis 0.22 haben keine Zusammensetzung: die der Eingangskontrolle
+    let mut filled;
+    let input = if kind.has_composition() && input.zusammensetzung.is_empty() {
+        filled = input.clone();
+        filled.fill_composition(kind, contract);
+        &filled
+    } else {
+        input
+    };
     if !sender.is_complete() {
         check.error(
             "Der Absender ist unvollständig: Name und Anschrift unter „Absender“ eintragen.",
@@ -702,8 +752,8 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     } else {
         check.month(&input.ab, "Neue Miete ab", kind == Kind::Graduated)
     };
-    let steps = if kind == Kind::GraduatedAgreement {
-        parse_steps(&input.staffeln).unwrap_or_else(|errors| {
+    let mut steps = if kind == Kind::GraduatedAgreement {
+        steps::parse(&input.stufen).unwrap_or_else(|errors| {
             check.errors.extend(errors);
             Vec::new()
         })
@@ -770,9 +820,56 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         ));
         return finish(check, None);
     };
-    let prepayment = history
-        .at(effective)
-        .map_or(old.prepayment, |amount| amount.prepayment);
+    let at = history.at(effective).unwrap_or(&old);
+    let mut prepayment = at.prepayment;
+    let mut charges = at.charges.clone();
+    // Zusammensetzung aus dem Formular: Bei einer Vereinbarung bestimmt sie die Miete, sonst
+    // teilt sie die feststehende auf
+    let mut prepayment_changed = false;
+    let composed = kind.has_composition().then(|| {
+        rent::check(kind, input, &contract.unit_parts, &mut check.errors);
+        let mut rent = Rent::read(input);
+        if kind.is_agreement() {
+            prepayment_changed = rent.prepayment != prepayment;
+            prepayment = rent.prepayment;
+        } else {
+            rent.base = old.base;
+            rent.prepayment = prepayment;
+            if rent.charges_total() > prepayment {
+                check.error(format!(
+                    "Die Teile der Vorauszahlung ergeben zusammen {}, hinterlegt sind {}. Eine andere \
+                     Vorauszahlung zuerst in der Eingangskontrolle eintragen.",
+                    euro(rent.charges_total()),
+                    euro(prepayment)
+                ));
+            }
+        }
+        charges.clone_from(&rent.charges);
+        rent
+    });
+    // Gilt die Vereinbarung schon vor der ersten Stufe und ändert die Miete oder ihre
+    // Aufteilung, beginnt sie mit einer eigenen Zeile
+    let opening = composed.as_ref().filter(|rent| {
+        steps.first().is_some_and(|step| effective < step.0)
+            && rent.needs_amount(history, effective, old.base, prepayment_changed)
+    });
+    if let Some(rent) = opening {
+        steps.insert(0, (effective, rent.base));
+    } else if let (Some(rent), Some((month, first))) = (&composed, steps.first())
+        && rent.base != old.base
+    {
+        check.warn(format!(
+            "Grundmiete und Komponenten ergeben {}, bisher sind es {}. Ab {} gilt aber gleich die \
+             erste Stufe mit {}, davon {} Grundmiete. Soll die neue Miete schon vorher gelten, \
+             „Vereinbarung ab“ auf einen Monat vor der ersten Stufe setzen.",
+            euro(rent.base),
+            euro(old.base),
+            month.short_month(),
+            euro(*first),
+            euro(first - rent.parts_total())
+        ));
+    }
+    let unchanged_opening = opening.is_some_and(|rent| rent.base == old.base);
     let since = history.unchanged_since(effective);
     check.fact("Kaltmiete bisher", euro(old.base));
     check.fact("Unverändert seit", since.to_string());
@@ -844,15 +941,23 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             &old,
             effective,
             &steps,
+            unchanged_opening,
+            composed.as_ref().unwrap_or(&Rent::default()),
+            prepayment_changed,
             &mut context,
         ),
         Kind::IndexAgreement => index_agreement(
             &mut check,
             input,
             contract,
-            &old,
+            composed.as_ref().map_or(old.base, |rent| rent.base),
             effective,
-            since,
+            // Ändert die Vereinbarung die Miete, zählt das Jahr ab dann
+            if composed.as_ref().is_some_and(|rent| rent.base != old.base) {
+                effective
+            } else {
+                since
+            },
             &mut context,
         ),
         Kind::Modernization => modernization(
@@ -875,7 +980,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         .iter()
         .find(|amount| amount.from == effective)
         && existing.base != new_base
-        && !kind.is_agreement()
+        && (!kind.is_agreement() || (kind == Kind::IndexAgreement && new_base != old.base))
     {
         check.warn(format!(
             "Für {} ist in der Eingangskontrolle schon {} kalt hinterlegt. Hinterlegen ersetzt den Betrag.",
@@ -883,7 +988,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             euro(existing.base)
         ));
     }
-    if kind != Kind::Graduated && kind != Kind::IndexAgreement {
+    if kind != Kind::Graduated && (kind != Kind::IndexAgreement || new_base != old.base) {
         let later: Vec<String> = history
             .amounts
             .iter()
@@ -899,25 +1004,66 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         }
     }
 
-    let parts = composition(
-        history,
-        &old,
-        effective,
-        new_base,
-        kind == Kind::Index,
+    // Teile der Kaltmiete bisher und neu
+    let (old_parts, new_parts) = match (&composed, kind) {
+        // Die Teile im Formular sind die bisherigen, sie ändern sich wie der Index
+        (Some(rent), Kind::Index) => (
+            rent.parts.clone(),
+            rent::scaled(&rent.parts, old.base, new_base),
+        ),
+        (Some(rent), _) => (old.parts.clone(), rent.parts.clone()),
+        (None, _) => (
+            old.parts.clone(),
+            carried_parts(history, effective, new_base, false),
+        ),
+    };
+    if let Some(rent) = &composed {
+        let total = if kind == Kind::Index {
+            old.base
+        } else {
+            new_base
+        };
+        // Bei einer Staffelvereinbarung prüft das jede Stufe
+        if kind != Kind::GraduatedAgreement && rent.parts_total() > total {
+            check.error(format!(
+                "Die Komponenten ergeben zusammen {}, mehr als die Nettokaltmiete von {}.",
+                euro(rent.parts_total()),
+                euro(total)
+            ));
+        }
+        free_parts_hint(&mut check, kind, &rent.parts);
+    }
+    let parts = rent::rows(
+        apartment(language),
+        (old.base, &old_parts),
+        (new_base, &new_parts),
+        is_specification(composed.as_ref(), kind, old.base),
+    );
+    let charge_rows = rent::charge_rows(
+        (old.prepayment, &old.charges),
+        (prepayment, &charges),
         language,
     );
+    let row_json = |rows: &[(String, i64, i64)]| -> Vec<Value> {
+        rows.iter()
+            .map(|(name, old, new)| json!({ "name": name, "alt": old, "neu": new }))
+            .collect()
+    };
     context["miete"] = json!({
-        "alt": old.base,
+        // Eine Indexvereinbarung beginnt mit der vereinbarten Miete. Vorlagen nennen sie
+        // seit jeher als `alt`, die Miete davor steht in `bisher`.
+        "alt": if kind == Kind::IndexAgreement { new_base } else { old.base },
+        "bisher": old.base,
         "neu": new_base,
         "erhoehung": new_base - old.base,
         "vorauszahlung": prepayment,
         "gesamt_alt": old.base + old.prepayment,
         "gesamt_neu": new_base + prepayment,
         "vorauszahlung_alt": old.prepayment,
-        "teile": parts.iter().map(|(name, old, new)| json!({
-            "name": name, "alt": old, "neu": new,
-        })).collect::<Vec<_>>(),
+        "teile": row_json(&parts),
+        // Vorauszahlung und Pauschalen einzeln, zusammen `vorauszahlung`
+        "nebenkosten": row_json(&charge_rows),
+        "nebenkosten_aufgeteilt": !charges.is_empty(),
     });
     let row = |label: &str, old: i64, new: i64| (label.to_owned(), euro(old), euro(new));
     check
@@ -928,11 +1074,17 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             .composition
             .push(row(&format!("davon {name}"), *old_rent, *new_rent));
     }
-    check.composition.push(row(
-        "Vorauszahlung Betriebskosten",
-        old.prepayment,
-        prepayment,
-    ));
+    if charges.is_empty() {
+        check.composition.push(row(
+            "Vorauszahlung Betriebskosten",
+            old.prepayment,
+            prepayment,
+        ));
+    } else {
+        for (name, old, new) in &charge_rows {
+            check.composition.push(row(name, *old, *new));
+        }
+    }
     check.composition.push(row(
         "Gesamtmiete",
         old.base + old.prepayment,
@@ -967,10 +1119,44 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         old_base: old.base,
         new_base,
         prepayment,
+        prepayment_changed,
         note,
         context,
     };
     finish(check, Some(draft))
+}
+
+/// Name des Rests nach den Komponenten
+fn apartment(language: &str) -> &'static str {
+    if language == "en" {
+        "Apartment"
+    } else {
+        "Wohnung"
+    }
+}
+
+/// Ob die Komponenten die Miete nur genauer beschreiben, statt sie zu ändern, siehe
+/// [`rent::rows`]. Ohne Zusammensetzung im Formular (Vergleichsmiete, Modernisierung) nicht.
+fn is_specification(composed: Option<&Rent>, kind: Kind, old_base: i64) -> bool {
+    composed.is_some_and(|rent| !kind.is_agreement() || rent.base == old_base)
+}
+
+/// Hinweis, wo frei benannte Teile der Kaltmiete in der Eingangskontrolle bleiben
+fn free_parts_hint(check: &mut Check, kind: Kind, parts: &[Part]) {
+    let names: Vec<String> = parts
+        .iter()
+        .filter(|part| part.id.is_none())
+        .map(|part| format!("„{}“", part.name))
+        .collect();
+    if names.is_empty() || !kind.records() {
+        return;
+    }
+    check.warn(format!(
+        "Ohne Komponente der Einheit: {}. Die Eingangskontrolle führt den Betrag als Teil der \
+         Wohnung, auch bei der Miete je m², und nennt ihn im Vermerk der Sollmiete. Soll er dort \
+         einzeln stehen, die Komponente unter Objekte bei der Einheit anlegen und hier auswählen.",
+        names.join(", ")
+    ));
 }
 
 /// Freies Schreiben: Betreff, Text und Gruß, ohne Miete und ohne Fristen. Der Entwurf
@@ -1032,6 +1218,7 @@ fn free(
         old_base: 0,
         new_base: 0,
         prepayment: 0,
+        prepayment_changed: false,
         note: String::new(),
         context,
     };
@@ -1742,38 +1929,9 @@ fn comparable(
     (Some(new_total), note)
 }
 
-/// Stufen einer Staffel, eine je Zeile: Monat und Kaltmiete, z. B. „2027-03 850,00“,
-/// „03/2027: 850 €“ oder „01.03.2027 850“
-pub fn parse_steps(text: &str) -> Result<Vec<(Date, i64)>, Vec<String>> {
-    let mut steps = Vec::new();
-    let mut errors = Vec::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let (month, amount) = line
-            .split_once(|c: char| c.is_whitespace() || c == ':' || c == ';')
-            .unwrap_or((line, ""));
-        let month = Date::parse_month(month).or_else(|| {
-            let mut parts = month.split('.');
-            let (_, month, year) = (parts.next()?, parts.next()?, parts.next()?);
-            Date::new(year.parse().ok()?, month.parse().ok()?, 1)
-        });
-        let amount = parse_amount(amount.trim_start_matches([':', ';', ' ']), false);
-        match (month, amount) {
-            (Some(month), Ok(Some(amount))) if amount > 0 => steps.push((month, amount)),
-            (None, _) => errors.push(format!(
-                "Staffel „{line}“: am Anfang fehlt der Monat (MM/JJJJ)."
-            )),
-            (_, Ok(_)) => errors.push(format!("Staffel „{line}“: die Kaltmiete fehlt.")),
-            (_, Err(message)) => errors.push(format!("Staffel „{line}“: {message}.")),
-        }
-    }
-    if errors.is_empty() {
-        Ok(steps)
-    } else {
-        Err(errors)
-    }
-}
-
-/// Vereinbarung einer Staffelmiete (§ 557a BGB)
+/// Vereinbarung einer Staffelmiete (§ 557a BGB). `unchanged_opening`: Die erste Zeile ist der
+/// Beginn mit der bisherigen Kaltmiete, also keine Stufe.
+#[allow(clippy::too_many_arguments)]
 fn graduated_agreement(
     check: &mut Check,
     input: &Input,
@@ -1781,11 +1939,14 @@ fn graduated_agreement(
     old: &legal::Amount,
     effective: Date,
     steps: &[(Date, i64)],
+    unchanged_opening: bool,
+    rent: &Rent,
+    prepayment_changed: bool,
     context: &mut Value,
 ) -> (Option<i64>, String) {
     let history = &contract.history;
     if steps.is_empty() {
-        check.error("Mindestens eine Stufe angeben: je Zeile Monat und Kaltmiete.");
+        check.error("Mindestens eine Stufe mit Monat und Kaltmiete angeben.");
         return (None, String::new());
     }
     match history.kind_at(effective) {
@@ -1799,8 +1960,9 @@ fn graduated_agreement(
         )),
         _ => {}
     }
+    let real = &steps[usize::from(unchanged_opening)..];
     let mut previous: Option<(Date, i64)> = None;
-    for &(month, rent) in steps {
+    for &(month, rent) in real {
         if month < effective {
             check.error(format!(
                 "Die Stufe {} liegt vor dem Beginn der Vereinbarung ({}).",
@@ -1827,11 +1989,20 @@ fn graduated_agreement(
         }
         previous = Some((month, rent));
     }
-    let since = history.unchanged_since(steps[0].0);
-    if steps[0].1 != old.base && since.months_until(steps[0].0) < 12 {
+    if let Some((month, total)) = real.iter().find(|step| step.1 < rent.parts_total()) {
+        check.error(format!(
+            "Die Komponenten ergeben zusammen {}, mehr als die Kaltmiete der Stufe ab {} von {}.",
+            euro(rent.parts_total()),
+            month.short_month(),
+            euro(*total)
+        ));
+    }
+    let (first_month, first_rent) = real[0];
+    let since = history.unchanged_since(first_month);
+    if first_rent != old.base && since.months_until(first_month) < 12 {
         check.warn(format!(
             "Die erste Stufe ({}) kommt weniger als ein Jahr nach der letzten Änderung der Miete ({since}).",
-            steps[0].0.short_month()
+            first_month.short_month()
         ));
     }
     let last = steps[steps.len() - 1].0;
@@ -1859,29 +2030,36 @@ fn graduated_agreement(
             None => format!("bis zur letzten Stufe {}", last.short_month()),
         },
     );
-    // Je Stufe die Zusammensetzung wie beim Hinterlegen: Komponenten wie Stellplatz bleiben,
-    // die Wohnung trägt die Änderung. Dazu die Vorauszahlung, mit der die Stufe beginnt.
-    let language = input.language();
+    // Je Stufe die Zusammensetzung wie beim Hinterlegen: Die Komponenten bleiben, die Wohnung
+    // trägt die Änderung. Dazu die Vorauszahlung, mit der die Stufe beginnt. Die Teile stehen
+    // in derselben Reihenfolge wie in miete.teile.
+    let same = is_specification(Some(rent), Kind::GraduatedAgreement, old.base);
     let mut before = old.base;
     let stages: Vec<Value> = steps
         .iter()
-        .map(|&(month, rent)| {
-            let prepayment = history
-                .at(month)
-                .map_or(old.prepayment, |amount| amount.prepayment);
-            let parts: Vec<i64> = composition(history, old, month, rent, false, language)
-                .into_iter()
-                .map(|(_, _, new)| new)
-                .collect();
+        .map(|&(month, total)| {
+            let prepayment = match history.at(month) {
+                Some(amount) if !prepayment_changed => amount.prepayment,
+                _ => rent.prepayment,
+            };
+            let parts: Vec<i64> = rent::rows(
+                apartment(input.language()),
+                (old.base, &old.parts),
+                (total, &rent.parts),
+                same,
+            )
+            .into_iter()
+            .map(|(_, _, new)| new)
+            .collect();
             let stage = json!({
                 "ab": month.iso(),
-                "kaltmiete": rent,
-                "erhoehung": rent - before,
+                "kaltmiete": total,
+                "erhoehung": total - before,
                 "teile": parts,
                 "vorauszahlung": prepayment,
-                "gesamt": rent + prepayment,
+                "gesamt": total + prepayment,
             });
-            before = rent;
+            before = total;
             stage
         })
         .collect();
@@ -1889,6 +2067,9 @@ fn graduated_agreement(
         "stufen": stages,
         "bis": until.map(Date::iso),
         "letzte": last.iso(),
+        // Je Komponente eine Spalte, solange die Tabelle auf die Seite passt
+        "spalten": rent.parts.len() <= 2
+            && rent.parts.iter().all(|part| part.name.chars().count() <= 16),
     });
     let first_change = steps
         .iter()
@@ -1905,7 +2086,7 @@ fn index_agreement(
     check: &mut Check,
     input: &Input,
     contract: &Contract,
-    old: &legal::Amount,
+    base: i64,
     effective: Date,
     since: Date,
     context: &mut Value,
@@ -1971,7 +2152,7 @@ fn index_agreement(
         month.short_month(),
         crate::format::decimal(value)
     );
-    (Some(old.base), note)
+    (Some(base), note)
 }
 
 /// Betrag in Cent, leer = 0, nicht negativ
@@ -2213,8 +2394,14 @@ pub struct NewAmount {
     pub from: Date,
     pub base: i64,
     pub prepayment: i64,
-    /// Aufteilung auf Komponenten (Komponente, Cent). Leer: die vorhandene bleibt.
-    pub parts: Vec<(i32, i64)>,
+    /// Die Vorauszahlung einer schon hinterlegten Sollmiete ersetzen, sonst bleibt sie
+    pub replace_prepayment: bool,
+    /// Aufteilung der Kaltmiete auf Komponenten
+    pub parts: Vec<Part>,
+    /// Teile der Vorauszahlung
+    pub charges: Vec<Charge>,
+    /// Die Aufteilung auch dann ersetzen, wenn `parts` leer ist. Sonst bleibt die vorhandene.
+    pub replace_parts: bool,
     /// Indexmiete: Monat des Index, auf dem die neue Kaltmiete beruht
     pub index_month: Option<Date>,
 }
@@ -2247,6 +2434,10 @@ impl Entries {
                 "Die Indexmiete ab {} steht als Vertragsart in der Eingangskontrolle.",
                 term.from.short_month()
             ),
+            (Some(term), _) if term.kind == "index" => format!(
+                "Die Indexmiete ab {} steht als Vertragsart mit ihrer Miete in der Eingangskontrolle.",
+                term.from.short_month()
+            ),
             (Some(term), amounts) => format!(
                 "Die Staffelmiete ab {} steht mit {} Stufen in der Eingangskontrolle.",
                 term.from.short_month(),
@@ -2262,6 +2453,33 @@ impl Entries {
 }
 
 impl Draft {
+    /// Ob die Vereinbarung zu ihrem Beginn eine eigene Sollmiete einträgt
+    fn opens_with(&self, rent: &Rent, history: &History) -> bool {
+        rent.needs_amount(
+            history,
+            self.effective,
+            self.old_base,
+            self.prepayment_changed,
+        )
+    }
+
+    /// Sollmiete einer Vereinbarung ab einem Monat mit ihrer Zusammensetzung
+    fn agreed(&self, rent: &Rent, from: Date, base: i64, history: &History) -> NewAmount {
+        NewAmount {
+            from,
+            base,
+            prepayment: match history.at(from) {
+                Some(amount) if !self.prepayment_changed => amount.prepayment,
+                _ => rent.prepayment,
+            },
+            replace_prepayment: self.prepayment_changed,
+            parts: rent.parts.clone(),
+            charges: rent.charges.clone(),
+            replace_parts: true,
+            index_month: None,
+        }
+    }
+
     /// Sollmieten und Vertragsart, die zu diesem Schreiben in die Eingangskontrolle gehören
     pub fn entries(&self, kind: Kind, input: &Input, history: &History) -> Entries {
         let prepayment = |month: Date| {
@@ -2269,6 +2487,15 @@ impl Draft {
                 .at(month)
                 .map_or(self.prepayment, |amount| amount.prepayment)
         };
+        let charges = |month: Date| {
+            history
+                .at(month)
+                .map(|amount| amount.charges.clone())
+                .unwrap_or_default()
+        };
+        // Schreiben bis 0.22 ohne Zusammensetzung: die Aufteilung der Eingangskontrolle
+        let composed =
+            (kind.has_composition() && input.zusammensetzung == "ja").then(|| Rent::read(input));
         let mut entries = Entries {
             reason: kind.reason(),
             note: self.note.clone(),
@@ -2278,13 +2505,26 @@ impl Draft {
         };
         match kind {
             Kind::GraduatedAgreement => {
-                for (from, base) in parse_steps(&input.staffeln).unwrap_or_default() {
-                    entries.amounts.push(NewAmount {
-                        from,
-                        base,
-                        prepayment: prepayment(from),
-                        parts: carried_parts(history, from, base, false),
-                        index_month: None,
+                let mut steps = steps::parse(&input.stufen).unwrap_or_default();
+                if let Some(rent) = &composed
+                    && steps.first().is_some_and(|step| self.effective < step.0)
+                    && self.opens_with(rent, history)
+                {
+                    steps.insert(0, (self.effective, rent.base));
+                }
+                for (from, base) in steps {
+                    entries.amounts.push(match &composed {
+                        Some(rent) => self.agreed(rent, from, base, history),
+                        None => NewAmount {
+                            from,
+                            base,
+                            prepayment: prepayment(from),
+                            replace_prepayment: false,
+                            parts: carried_parts(history, from, base, false),
+                            charges: charges(from),
+                            replace_parts: false,
+                            index_month: None,
+                        },
                     });
                 }
                 entries.term = Some(NewTerm {
@@ -2295,6 +2535,12 @@ impl Draft {
                 });
             }
             Kind::IndexAgreement => {
+                // Ohne Änderung an Miete und Aufteilung bleibt die Sollmiete, wie sie ist
+                if let Some(rent) = composed.filter(|rent| self.opens_with(rent, history)) {
+                    entries
+                        .amounts
+                        .push(self.agreed(&rent, self.effective, rent.base, history));
+                }
                 entries.term = Some(NewTerm {
                     kind: "index",
                     from: self.effective,
@@ -2306,16 +2552,26 @@ impl Draft {
             // Trägt nichts ein, siehe Kind::records
             Kind::Free => {}
             Kind::Graduated | Kind::Index | Kind::Comparable | Kind::Modernization => {
+                let scale = kind == Kind::Index;
+                let (parts, charges) = match &composed {
+                    Some(rent) if scale => (
+                        rent::scaled(&rent.parts, self.old_base, self.new_base),
+                        rent.charges.clone(),
+                    ),
+                    Some(rent) => (rent.parts.clone(), rent.charges.clone()),
+                    None => (
+                        carried_parts(history, self.effective, self.new_base, scale),
+                        charges(self.effective),
+                    ),
+                };
                 entries.amounts.push(NewAmount {
                     from: self.effective,
                     base: self.new_base,
                     prepayment: self.prepayment,
-                    parts: carried_parts(
-                        history,
-                        self.effective,
-                        self.new_base,
-                        kind == Kind::Index,
-                    ),
+                    replace_prepayment: false,
+                    parts,
+                    charges,
+                    replace_parts: composed.is_some(),
                     index_month: if kind == Kind::Index {
                         Date::parse_month(&input.index_neu_monat)
                     } else {
@@ -2326,98 +2582,6 @@ impl Draft {
         }
         entries
     }
-}
-
-/// Zusammensetzung der Kaltmiete bisher und neu: erst die Wohnung (der Rest), dann jede
-/// Komponente wie Stellplatz oder Küche. Leer ohne Komponenten. Neu wie beim Hinterlegen.
-fn composition(
-    history: &History,
-    old: &legal::Amount,
-    effective: Date,
-    new_base: i64,
-    scale: bool,
-    language: &str,
-) -> Vec<(String, i64, i64)> {
-    let new_parts = carried_parts(history, effective, new_base, scale);
-    if old.parts.is_empty() && new_parts.is_empty() {
-        return Vec::new();
-    }
-    let names: Vec<(i32, String)> = history
-        .amounts
-        .iter()
-        .flat_map(|amount| amount.parts.iter())
-        .map(|part| (part.id, part.name.clone()))
-        .collect();
-    let mut ids: Vec<i32> = old.parts.iter().map(|part| part.id).collect();
-    for (id, _) in &new_parts {
-        if !ids.contains(id) {
-            ids.push(*id);
-        }
-    }
-    let rows: Vec<(String, i64, i64)> = ids
-        .into_iter()
-        .map(|id| {
-            let name = names
-                .iter()
-                .find(|(other, _)| *other == id)
-                .map_or_else(|| "Komponente".to_owned(), |(_, name)| name.clone());
-            let old_rent = old
-                .parts
-                .iter()
-                .find(|part| part.id == id)
-                .map_or(0, |part| part.rent);
-            let new_rent = new_parts
-                .iter()
-                .find(|(other, _)| *other == id)
-                .map_or(0, |(_, rent)| *rent);
-            (name, old_rent, new_rent)
-        })
-        .collect();
-    let old_rest = old.base - rows.iter().map(|row| row.1).sum::<i64>();
-    let new_rest = new_base - rows.iter().map(|row| row.2).sum::<i64>();
-    let apartment = if language == "en" {
-        "Apartment"
-    } else {
-        "Wohnung"
-    };
-    std::iter::once((apartment.to_owned(), old_rest, new_rest))
-        .chain(rows)
-        .collect()
-}
-
-/// Aufteilung einer neuen Sollmiete auf die Komponenten: die einer schon hinterlegten
-/// Sollmiete im selben Monat, sonst die der vorigen, bei einer Indexmiete im selben Verhältnis
-/// wie die Kaltmiete angepasst. Leer, wenn es keine gibt oder sie die Kaltmiete übersteigt.
-fn carried_parts(history: &History, month: Date, base: i64, scale: bool) -> Vec<(i32, i64)> {
-    if !scale
-        && let Some(existing) = history.amounts.iter().find(|amount| amount.from == month)
-        && !existing.parts.is_empty()
-    {
-        return existing
-            .parts
-            .iter()
-            .map(|part| (part.id, part.rent))
-            .collect();
-    }
-    let Some(previous) = history.before(month) else {
-        return Vec::new();
-    };
-    let parts: Vec<(i32, i64)> = previous
-        .parts
-        .iter()
-        .map(|part| {
-            let rent = if scale && previous.base > 0 {
-                legal::indexed(part.rent, previous.base, base)
-            } else {
-                part.rent
-            };
-            (part.id, rent)
-        })
-        .collect();
-    if parts.iter().map(|part| part.1).sum::<i64>() > base {
-        return Vec::new();
-    }
-    parts
 }
 
 fn context_date(context: &Value) -> String {
@@ -2441,6 +2605,7 @@ pub mod sample {
             prepayment,
             reason: reason.into(),
             parts: Vec::new(),
+            charges: Vec::new(),
             index_month: None,
         };
         Contract {
@@ -2455,6 +2620,10 @@ pub mod sample {
             city: "Musterstadt".into(),
             area: Some(7_250),
             components: vec!["Stellplatz 3".into()],
+            unit_parts: vec![crate::components::UnitPart {
+                id: 7,
+                name: "Stellplatz 3".into(),
+            }],
             lease_date: String::new(),
             clause: String::new(),
             language: "de".into(),
@@ -2520,7 +2689,7 @@ pub mod sample {
                     "Zuschlag für die Einbauküche und das modernisierte Bad.".into();
             }
             Kind::GraduatedAgreement => {
-                input.staffeln = "2027-03 700,00\n2028-03 720\n03/2029: 745 €".into();
+                input.stufen = steps::from_lines("2027-03 700,00\n2028-03 720\n03/2029: 745 €");
                 input.laufzeit_bis = "2030-02".into();
             }
             Kind::IndexAgreement => {
@@ -2937,7 +3106,7 @@ mod tests {
         );
         // Weniger als ein Jahr zwischen zwei Stufen
         let outcome = run(Kind::GraduatedAgreement, |input| {
-            input.staffeln = "2027-03 700\n2027-12 720".into();
+            input.stufen = steps::from_lines("2027-03 700\n2027-12 720");
         });
         assert!(
             outcome
@@ -2946,7 +3115,7 @@ mod tests {
                 .any(|e| e.contains("weniger als ein Jahr"))
         );
         let outcome = run(Kind::GraduatedAgreement, |input| {
-            input.staffeln = "März 700".into();
+            input.stufen = steps::from_lines("März 700");
         });
         assert!(outcome.errors[0].contains("Monat"));
     }
@@ -2996,10 +3165,17 @@ mod tests {
     fn carries_parts_of_components() {
         let mut contract = sample::contract();
         contract.history.amounts[2].parts = vec![legal::Part {
-            id: 7,
+            id: Some(7),
             name: "Stellplatz 3".into(),
             rent: 4_000,
         }];
+        let split = |amount: &NewAmount| -> Vec<(Option<i32>, i64)> {
+            amount
+                .parts
+                .iter()
+                .map(|part| (part.id, part.rent))
+                .collect()
+        };
         let input = Input::prefill(Kind::Comparable, &contract, None, None);
         assert_eq!(
             (input.zuschlag.as_str(), input.zuschlag_text.as_str()),
@@ -3007,19 +3183,268 @@ mod tests {
         );
         let mut input = sample::input(Kind::Index);
         input.ab = String::new();
+        input.zusammensetzung.clear();
+        input.fill_composition(Kind::Index, &contract);
         let draft = evaluate(Kind::Index, &input, &contract, &sample::sender())
             .draft
             .unwrap();
         // 680 → 715,91: Stellplatz 40 → 42,11
         let entries = draft.entries(Kind::Index, &input, &contract.history);
-        assert_eq!(entries.amounts[0].parts, vec![(7, 4_211)]);
+        assert_eq!(split(&entries.amounts[0]), [(Some(7), 4_211)]);
         let draft = run(Kind::Comparable, |_| {}).draft.unwrap();
         let entries = draft.entries(
             Kind::Comparable,
             &sample::input(Kind::Comparable),
             &contract.history,
         );
-        assert_eq!(entries.amounts[0].parts, vec![(7, 4_000)]);
+        assert_eq!(split(&entries.amounts[0]), [(Some(7), 4_000)]);
+    }
+
+    fn component(name: &str, amount: &str, art: &str, part: &str) -> Component {
+        Component {
+            bezeichnung: name.into(),
+            betrag: amount.into(),
+            art: art.into(),
+            teil: part.into(),
+        }
+    }
+
+    /// Summe einer Spalte in miete.teile oder miete.nebenkosten
+    fn total(rows: &Value, column: &str) -> i64 {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[column].as_i64().unwrap())
+            .sum()
+    }
+
+    #[test]
+    fn composition_starts_with_current_rent() {
+        let mut contract = sample::contract();
+        contract.history.amounts[2].parts = vec![Part {
+            id: Some(7),
+            name: "Stellplatz 3".into(),
+            rent: 4_000,
+        }];
+        for kind in [
+            Kind::Index,
+            Kind::IndexAgreement,
+            Kind::GraduatedAgreement,
+            Kind::Graduated,
+        ] {
+            let input = Input::prefill(kind, &contract, None, None);
+            assert_eq!(input.zusammensetzung, "ja");
+            assert_eq!(input.grundmiete, "640,00", "{kind:?}");
+            assert_eq!(input.vorauszahlung, "200,00");
+            assert_eq!(
+                input.komponenten,
+                [component("Stellplatz 3", "40,00", "kalt", "7")]
+            );
+        }
+        assert!(
+            Input::prefill(Kind::Comparable, &contract, None, None)
+                .komponenten
+                .is_empty()
+        );
+        // Unverändert hinterlegt eine Indexvereinbarung nur die Vertragsart
+        let mut input = Input::prefill(Kind::IndexAgreement, &contract, None, None);
+        input.index_alt = "121,4".into();
+        input.index_alt_monat = "2026-11".into();
+        let outcome = evaluate(Kind::IndexAgreement, &input, &contract, &sample::sender());
+        let draft = outcome.draft.unwrap();
+        assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+        assert!(
+            draft
+                .entries(Kind::IndexAgreement, &input, &contract.history)
+                .amounts
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn index_agreement_with_new_components() {
+        let contract = sample::contract();
+        let mut input = sample::input(Kind::IndexAgreement);
+        input.grundmiete = "680".into();
+        input.vorauszahlung = "190".into();
+        input.komponenten = vec![
+            component("Stellplatz 3", "40", "kalt", "7"),
+            component("Küche", "30", "kalt", ""),
+            component("Kabel", "15", "pauschale", ""),
+        ];
+        let outcome = evaluate(Kind::IndexAgreement, &input, &contract, &sample::sender());
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert!(outcome.warnings.iter().any(|w| w.contains("„Küche“")));
+        let draft = outcome.draft.unwrap();
+        assert_eq!((draft.old_base, draft.new_base), (68_000, 75_000));
+        assert_eq!((draft.prepayment, draft.prepayment_changed), (20_500, true));
+        let rent = &draft.context["miete"];
+        assert_eq!(rent["gesamt_neu"], 95_500);
+        assert_eq!(
+            (&rent["alt"], &rent["bisher"]),
+            (&json!(75_000), &json!(68_000))
+        );
+        assert_eq!(total(&rent["teile"], "alt"), 68_000);
+        assert_eq!(total(&rent["teile"], "neu"), 75_000);
+        assert_eq!(total(&rent["nebenkosten"], "neu"), 20_500);
+        assert_eq!(rent["nebenkosten"][1]["name"], "Kabel (Pauschale)");
+        // Neue Miete: ein Jahr ab Beginn unverändert
+        assert_eq!(draft.context["index"]["erste_anpassung"], "2028-02-01");
+        let entries = draft.entries(Kind::IndexAgreement, &input, &contract.history);
+        let amount = &entries.amounts[0];
+        assert_eq!((amount.base, amount.prepayment), (75_000, 20_500));
+        assert!(amount.replace_prepayment && amount.replace_parts);
+        assert_eq!(amount.parts.len(), 2);
+        // Doppelt gewählte Komponente der Einheit
+        input.komponenten.push(component("Platz", "5", "kalt", "7"));
+        let outcome = evaluate(Kind::IndexAgreement, &input, &contract, &sample::sender());
+        assert!(
+            outcome.errors[0].contains("zweimal"),
+            "{:?}",
+            outcome.errors
+        );
+    }
+
+    #[test]
+    fn graduated_agreement_with_components() {
+        let contract = sample::contract();
+        let mut input = sample::input(Kind::GraduatedAgreement);
+        input.grundmiete = "620".into();
+        input.komponenten = vec![
+            component("Küche", "20", "kalt", ""),
+            component("Stellplatz 3", "40", "kalt", "7"),
+        ];
+        let draft = evaluate(
+            Kind::GraduatedAgreement,
+            &input,
+            &contract,
+            &sample::sender(),
+        )
+        .draft
+        .unwrap();
+        // Dieselbe Miete, genauer aufgeteilt: Die Teile standen schon bisher darin
+        let rent = &draft.context["miete"];
+        assert_eq!(rent["teile"][1]["alt"], 2_000);
+        assert_eq!(total(&rent["teile"], "alt"), 68_000);
+        let stages = &draft.context["staffel"]["stufen"];
+        assert_eq!(stages[2]["teile"], json!([68_500, 2_000, 4_000]));
+        let entries = draft.entries(Kind::GraduatedAgreement, &input, &contract.history);
+        assert_eq!(entries.amounts.len(), 3);
+        assert!(entries.amounts.iter().all(|amount| amount.parts.len() == 2));
+
+        // Beginn vor der ersten Stufe mit neuer Miete: eine eigene Zeile
+        input.ab = "2027-01".into();
+        input.grundmiete = "640".into();
+        input.stufen = steps::from_lines("2028-01 720");
+        let run = |input: &Input| {
+            evaluate(
+                Kind::GraduatedAgreement,
+                input,
+                &contract,
+                &sample::sender(),
+            )
+        };
+        let outcome = run(&input);
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.new_base, 70_000);
+        assert_eq!(draft.context["staffel"]["stufen"][0]["kaltmiete"], 70_000);
+        let entries = draft.entries(Kind::GraduatedAgreement, &input, &contract.history);
+        let amounts: Vec<(String, i64)> = entries
+            .amounts
+            .iter()
+            .map(|amount| (amount.from.iso_month(), amount.base))
+            .collect();
+        assert_eq!(
+            amounts,
+            [("2027-01".into(), 70_000), ("2028-01".into(), 72_000)]
+        );
+        // Danach muss die Miete ein Jahr gelten, die Komponenten müssen in jede Stufe passen
+        input.stufen = steps::from_lines("2027-06 50\n2028-06 720");
+        let errors = run(&input).errors.join("\n");
+        assert!(errors.contains("weniger als ein Jahr"), "{errors}");
+        assert!(errors.contains("Stufe ab 06/2027"), "{errors}");
+    }
+
+    #[test]
+    fn index_scales_all_components() {
+        let contract = sample::contract();
+        let mut input = sample::input(Kind::Index);
+        input.komponenten = vec![
+            component("Stellplatz 3", "40", "kalt", "7"),
+            component("Küche", "20", "kalt", ""),
+            component("Kabel", "10", "pauschale", ""),
+        ];
+        let draft = evaluate(Kind::Index, &input, &contract, &sample::sender())
+            .draft
+            .unwrap();
+        let rent = &draft.context["miete"];
+        // 680 → 715,91
+        assert_eq!(total(&rent["teile"], "alt"), 68_000);
+        assert_eq!(total(&rent["teile"], "neu"), 71_591);
+        assert_eq!(
+            rent["teile"][2],
+            json!({ "name": "Küche", "alt": 2_000, "neu": 2_106 })
+        );
+        assert_eq!(total(&rent["nebenkosten"], "neu"), 20_000);
+        let entries = draft.entries(Kind::Index, &input, &contract.history);
+        assert_eq!(entries.amounts[0].parts[1].rent, 2_106);
+        assert_eq!(entries.amounts[0].charges[0].amount, 1_000);
+        assert!(!entries.amounts[0].replace_prepayment);
+        // Mehr als die Miete hergibt
+        input.komponenten[1].betrag = "700".into();
+        input.komponenten[2].betrag = "300".into();
+        let errors = evaluate(Kind::Index, &input, &contract, &sample::sender())
+            .errors
+            .join("\n");
+        assert!(
+            errors.contains("mehr als die Nettokaltmiete von 680"),
+            "{errors}"
+        );
+        assert!(errors.contains("Teile der Vorauszahlung"), "{errors}");
+    }
+
+    #[test]
+    fn old_letters_load_and_rebuild() {
+        // Gespeichert bis 0.22: Stufen als Text, keine Zusammensetzung
+        let mut contract = sample::contract();
+        contract.history.amounts[2].parts = vec![Part {
+            id: Some(7),
+            name: "Stellplatz 3".into(),
+            rent: 4_000,
+        }];
+        let mut saved = serde_json::to_value(sample::input(Kind::GraduatedAgreement)).unwrap();
+        let map = saved.as_object_mut().unwrap();
+        for key in [
+            "stufen",
+            "zusammensetzung",
+            "grundmiete",
+            "vorauszahlung",
+            "komponenten",
+            "vorauszahlung_neu",
+        ] {
+            map.remove(key);
+        }
+        map.insert("staffeln".into(), json!("2027-03 700,00\n03/2028: 720 €"));
+        let input = Input::from_json(saved);
+        assert_eq!(input.stufen[1], Step::new("2028-03", "720 €"));
+        assert!(input.staffeln.is_empty() && input.zusammensetzung.is_empty());
+        let draft = evaluate(
+            Kind::GraduatedAgreement,
+            &input,
+            &contract,
+            &sample::sender(),
+        )
+        .draft
+        .unwrap();
+        assert_eq!(
+            draft.context["staffel"]["stufen"][1]["teile"],
+            json!([68_000, 4_000])
+        );
+        let entries = draft.entries(Kind::GraduatedAgreement, &input, &contract.history);
+        assert_eq!(entries.amounts.len(), 2);
+        assert_eq!(entries.amounts[0].parts[0].rent, 4_000);
+        assert!(!entries.amounts[0].replace_parts && !entries.amounts[0].replace_prepayment);
     }
 
     #[test]
@@ -3093,11 +3518,26 @@ mod tests {
     #[test]
     fn builtin_templates_render() {
         let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
-        for (language, closing) in [("de", "Mit freundlichen"), ("en", "Yours sincerely")] {
+        for (language, closing, many) in [
+            ("de", "Mit freundlichen", false),
+            ("en", "Yours sincerely", false),
+            ("de", "Mit freundlichen", true),
+            ("en", "Yours sincerely", true),
+        ] {
             for kind in Kind::ALL {
-                let draft = run(kind, |input| input.sprache = language.into())
-                    .draft
-                    .unwrap();
+                let draft = run(kind, |input| {
+                    input.sprache = language.into();
+                    if many && kind.has_composition() {
+                        input.komponenten = vec![
+                            component("Stellplatz 3", "40", "kalt", "7"),
+                            component("Küche & Möbel", "20", "kalt", ""),
+                            component("Garten", "10", "kalt", ""),
+                            component("Kabel", "15", "pauschale", ""),
+                        ];
+                    }
+                })
+                .draft
+                .unwrap();
                 let template = kind.template_in(language);
                 let tex = templates
                     .render(&template, &draft.context, None)
@@ -3105,6 +3545,14 @@ mod tests {
                 assert!(tex.contains(r"\begin{letter}"));
                 assert!(tex.contains(r"Erika \& Max Mustermann"));
                 assert!(tex.contains(closing), "{template}");
+                // Für einen Probelauf mit latex-builder
+                if let Ok(dir) = std::env::var("TEX_OUT") {
+                    std::fs::write(format!("{dir}/{many}_{template}"), &tex).unwrap();
+                }
+                if many && kind.has_composition() {
+                    assert!(tex.contains(r"Küche \& Möbel"), "{template}: {tex}");
+                    assert!(tex.contains("Kabel ("), "{template}: {tex}");
+                }
                 if kind == Kind::Free {
                     assert!(tex.contains(r"\item{} den Zugang zum Keller"), "{tex}");
                     assert!(tex.contains(r"Muster \& Söhne"), "{tex}");

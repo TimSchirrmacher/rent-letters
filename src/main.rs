@@ -1,5 +1,6 @@
 mod auto;
 mod builder;
+mod components;
 mod config;
 mod contract;
 mod date;
@@ -12,7 +13,9 @@ mod legal;
 mod mail;
 mod migrate;
 mod pages;
+mod rent;
 mod session;
+mod steps;
 mod store;
 mod tex;
 mod vpi;
@@ -35,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_due.sql"),
     include_str!("../migrations/0006_free.sql"),
     include_str!("../migrations/0007_mail.sql"),
+    include_str!("../migrations/0008_compositions.sql"),
 ];
 
 fn main() -> ExitCode {

@@ -217,6 +217,8 @@ pub async fn health(State(state): State<Shared>) -> StatusCode {
 pub const CSS_VERSION: u64 = fnv1a(include_bytes!("../static/app.css"));
 /// Prüfsumme der Datums- und Monatsauswahl (`datum.js?v=...`)
 pub const DATUM_VERSION: u64 = fnv1a(include_bytes!("../static/datum.js"));
+/// Prüfsumme der Komponentenzeilen (`komponenten.js?v=...`)
+pub const KOMPONENTEN_VERSION: u64 = fnv1a(include_bytes!("../static/komponenten.js"));
 
 const fn fnv1a(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -238,6 +240,14 @@ pub async fn datum() -> Response {
     static_file(
         "text/javascript; charset=utf-8",
         include_str!("../static/datum.js"),
+    )
+}
+
+/// Zeilen der Komponenten und Staffelstufen hinzufügen und entfernen
+pub async fn komponenten() -> Response {
+    static_file(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/komponenten.js"),
     )
 }
 
