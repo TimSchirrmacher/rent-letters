@@ -142,6 +142,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.24.3 (2026-12-22)
+
+- Kästchen stehen wieder neben ihrer Beschriftung, breite Felder wieder in voller Breite
+
 ### 0.24.2 (2026-12-22)
 
 - Interner Umbau: gemeinsamer Code (Menü, Seitenrahmen, Anmeldung) kommt aus immobilien-stack
