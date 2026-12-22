@@ -142,6 +142,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.25.0 (2026-12-22)
+
+- Modernisierung: vereinfachtes Verfahren (§ 559c BGB) bis 20.000 €, sobald Mietrecht II gilt; das Datum steht unter „Absender“, für vorher angekündigte Maßnahmen bleibt es bei 10.000 €
+- Heizungstausch mit Förderung (§ 559e BGB): Das Schreiben nennt das Kündigungsrecht nach § 561 BGB, sobald Mietrecht II gilt
+
 ### 0.24.3 (2026-12-22)
 
 - Kästchen stehen wieder neben ihrer Beschriftung, breite Felder wieder in voller Breite
