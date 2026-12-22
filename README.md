@@ -142,6 +142,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.25.1 (2026-12-22)
+
+- Menüpunkte Kredite, Prognose und Steuer
+
 ### 0.25.0 (2026-12-22)
 
 - Modernisierung: vereinfachtes Verfahren (§ 559c BGB) bis 20.000 €, sobald Mietrecht II gilt; das Datum steht unter „Absender“, für vorher angekündigte Maßnahmen bleibt es bei 10.000 €
