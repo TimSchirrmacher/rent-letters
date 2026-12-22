@@ -49,6 +49,8 @@ pub struct Contract {
     pub comparables: Vec<Comparable>,
     /// Gespeicherte Schreiben über Erhöhungen nach Modernisierung, für Sperren und Grenzen
     pub modernizations: Vec<Earlier>,
+    /// Seit wann Mietrecht II gilt, None: noch nicht in Kraft
+    pub reform: Option<Date>,
     /// Schreiben, das gerade bearbeitet wird. Es zählt nicht als frühere Erhöhung.
     pub letter_id: Option<i32>,
 }
@@ -508,6 +510,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         language: row.get(16),
         comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
         modernizations: modernizations(db, id).await?,
+        reform: reform(db).await?,
         letter_id: None,
         addressees: match unit_id {
             Some(unit) => addressees(db, unit, row.get(1)).await?,
@@ -890,6 +893,19 @@ impl Sender {
             "mehrere": self.plural,
         })
     }
+}
+
+/// Seit wann Mietrecht II gilt
+pub async fn reform(db: &impl GenericClient) -> Result<Option<Date>, AppError> {
+    let row = db
+        .query_opt(
+            "SELECT to_char(tenancy_reform, 'YYYY-MM-DD') FROM rent_letters.settings",
+            &[],
+        )
+        .await?;
+    Ok(row
+        .and_then(|row| row.get::<_, Option<String>>(0))
+        .and_then(|date| Date::parse(&date)))
 }
 
 pub async fn sender(db: &impl GenericClient) -> Result<Sender, AppError> {

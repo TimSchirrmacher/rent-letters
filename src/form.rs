@@ -279,6 +279,8 @@ pub struct Input {
     pub mod_flaeche_gesamt: String,
     /// "ja", wenn die Modernisierung nach § 555c BGB angekündigt wurde
     pub mod_angekuendigt: String,
+    /// Zugang der Ankündigung, Datum. Von ihm hängt die Grenze nach § 559c BGB ab.
+    pub mod_angekuendigt_am: String,
     /// Angekündigte Erhöhung je Monat, optional
     pub mod_angekuendigt_betrag: String,
     /// Gewünschte Erhöhung je Monat, leer = höchstens mögliche
@@ -2285,6 +2287,32 @@ fn check_block(check: &mut Check, input: &Input, contract: &Contract, receipt: D
     }
 }
 
+/// Kostengrenze des vereinfachten Verfahrens nach dem Zugang der Ankündigung
+fn announced_limit(check: &mut Check, input: &Input, contract: &Contract, receipt: Date) -> i64 {
+    let announced = if input.mod_angekuendigt == "ja" {
+        check.date(&input.mod_angekuendigt_am, "Zugang der Ankündigung", false)
+    } else {
+        None
+    };
+    if let (Some(announced), Some(finished)) = (announced, Date::parse(&input.mod_abschluss))
+        && announced > finished
+    {
+        check.error("Die Ankündigung liegt nach dem Abschluss der Maßnahmen.");
+    }
+    modernization::cost_limit(input, contract.reform, receipt).unwrap_or_else(|| {
+        if input.mod_angekuendigt_am.trim().is_empty() {
+            check.error(format!(
+                "Bitte eintragen, wann der Mieter die Ankündigung bekommen hat. Davon hängt ab, \
+                 ob das vereinfachte Verfahren bis {} oder bis {} geht.",
+                euro(modernization::SIMPLIFIED_LIMIT),
+                euro(modernization::SIMPLIFIED_LIMIT_REFORM)
+            ));
+        }
+        // Die Meldung zum Datum genügt
+        modernization::SIMPLIFIED_LIMIT_REFORM
+    })
+}
+
 /// Kostengrenze des vereinfachten Verfahrens abzüglich der Kosten früherer Erhöhungen in fünf
 /// Jahren (§ 559c Abs. 1 und 2 BGB), dazu diese Kosten
 fn simplified_limit(
@@ -2314,21 +2342,35 @@ fn simplified_limit(
     } else {
         used += amount_or_zero(check, &input.mod_frueher, "Frühere Kosten");
     }
-    let limit = (modernization::SIMPLIFIED_LIMIT - used).max(0);
+    let total = announced_limit(check, input, contract, receipt);
+    let limit = (total - used).max(0);
     if claimed > limit {
         let reduced = if used > 0 {
             format!(
                 " ({} abzüglich {} aus Erhöhungen der letzten fünf Jahre, § 559c Abs. 2 BGB)",
-                euro(modernization::SIMPLIFIED_LIMIT),
+                euro(total),
                 euro(used)
             )
         } else {
             String::new()
         };
+        let raised = euro(modernization::SIMPLIFIED_LIMIT_REFORM);
+        let reform = match contract.reform {
+            _ if total == modernization::SIMPLIFIED_LIMIT_REFORM => String::new(),
+            None => format!(
+                " Die Grenze von {raised} nach Mietrecht II gilt erst ab dem Tag nach der \
+                 Verkündung. Das Datum dann unter „Absender“ eintragen."
+            ),
+            Some(since) if receipt < since => format!(" Die Grenze von {raised} gilt ab {since}."),
+            Some(since) => format!(
+                " Die Grenze von {raised} gilt nicht für Maßnahmen, die vor dem {since} \
+                 angekündigt wurden."
+            ),
+        };
         check.error(format!(
             "Das vereinfachte Verfahren geht nur bis {} geltend gemachte Kosten für die \
              Wohnung{reduced}, hier sind es {}. Geringere Kosten geltend machen oder ohne das \
-             vereinfachte Verfahren rechnen.",
+             vereinfachte Verfahren rechnen.{reform}",
             euro(limit),
             euro(claimed)
         ));
@@ -2608,6 +2650,8 @@ fn modernization(
         "halbiert": costs.halved,
         "verbleibend": result.remaining,
         "kappung_heizung": caps.1 == Some(cap),
+        // § 561: bei § 559e erst seit Mietrecht II
+        "kuendigungsrecht": !funded || contract.reform.is_some_and(|since| receipt >= since),
     });
     let first = measures.first().cloned().unwrap_or_default();
     let label = match (funded, simplified) {
@@ -2879,6 +2923,7 @@ pub mod sample {
             addressees: Vec::new(),
             comparables: Vec::new(),
             modernizations: Vec::new(),
+            reform: None,
             letter_id: None,
             history: History {
                 start: d("2022-01-01"),
@@ -3104,6 +3149,7 @@ mod tests {
             "mod_fossil",
             "mod_wp_ohne_nachweis",
             "mod_ankuendigung_vereinfacht",
+            "mod_angekuendigt_am",
             "mod_frueher",
             "mod_ausnahme",
         ] {
@@ -3147,6 +3193,72 @@ mod tests {
         let outcome = run_costs(&contract, |input| input.mod_vereinfacht = "ja".into());
         assert_eq!(increase(&outcome), 4_667);
         assert_eq!(outcome.draft.unwrap().effective.iso(), "2027-09-01");
+    }
+
+    #[test]
+    fn reform_raises_the_simplified_limit() {
+        let mut contract = sample::contract();
+        // Zugang des Schreibens am 19.12.2026
+        let with = |contract: &Contract, costs: &str, announced: &str| {
+            run_costs(contract, |input| {
+                simplify(input);
+                input.mod_kosten = costs.into();
+                input.mod_angekuendigt_am = announced.into();
+            })
+        };
+        let error = |outcome: Outcome, text: &str| {
+            assert!(
+                outcome.errors.iter().any(|error| error.contains(text)),
+                "{:?}",
+                outcome.errors
+            );
+        };
+        // Noch nicht in Kraft
+        error(with(&contract, "20000", ""), "Tag nach der Verkündung");
+        contract.reform = Date::parse("2027-02-10");
+        error(with(&contract, "20000", ""), "gilt ab 10.02.2027");
+        // In Kraft: Es zählt der Zugang der Ankündigung
+        contract.reform = Date::parse("2026-10-01");
+        // 20.000 € − 30 % = 14.000 €, 8 % = 1.120 € = 93,33 € im Monat
+        let outcome = with(&contract, "20000", "2026-10-01");
+        assert_eq!(increase(&outcome), 9_333);
+        let context = outcome.draft.unwrap().context;
+        assert_eq!(context["modernisierung"]["kostengrenze"], 2_000_000);
+        error(with(&contract, "20000,01", "2026-10-01"), "20.000,00");
+        error(with(&contract, "20000", "2026-09-30"), "vor dem 01.10.2026");
+        assert_eq!(increase(&with(&contract, "10000", "2026-09-30")), 4_667);
+        error(with(&contract, "10000", ""), "wann der Mieter");
+        error(with(&contract, "10000", "31.02.2026"), "kein gültiges Datum");
+        // Nicht angekündigt: neue Grenze, sechs Monate später
+        let outcome = run_costs(&contract, |input| {
+            simplify(input);
+            input.mod_kosten = "20000".into();
+            input.mod_angekuendigt.clear();
+        });
+        assert_eq!(increase(&outcome), 9_333);
+        assert_eq!(outcome.draft.unwrap().effective.iso(), "2027-09-01");
+        // Frühere Kosten mindern die neue Grenze
+        contract.modernizations = vec![earlier("2023-03-10", "2023-06-01", 3_000, |_| {})];
+        error(with(&contract, "14001", "2026-10-01"), "14.000,00");
+        assert_eq!(increase(&with(&contract, "14000", "2026-10-01")), 6_533);
+    }
+
+    #[test]
+    fn termination_right_for_funded_heating_since_the_reform() {
+        let mut contract = sample::contract();
+        let right = |contract: &Contract, heating: &str| {
+            let outcome = run_costs(contract, |input| {
+                input.mod_heizung = heating.into();
+                input.mod_drittmittel = "1000".into();
+            });
+            outcome.draft.unwrap().context["modernisierung"]["kuendigungsrecht"] == true
+        };
+        assert!(right(&contract, "ohne"));
+        assert!(!right(&contract, "foerderung"));
+        contract.reform = Date::parse("2026-12-19");
+        assert!(right(&contract, "foerderung"));
+        contract.reform = Date::parse("2026-12-20");
+        assert!(!right(&contract, "foerderung"));
     }
 
     #[test]

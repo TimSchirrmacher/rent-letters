@@ -508,6 +508,8 @@ struct FormPage {
     derived_comparable: String,
     /// Modernisierung: Sperre nach einem vereinfachten Verfahren bis, leer ohne Sperre
     blocked_until: String,
+    /// Seit wann Mietrecht II gilt, leer: noch nicht in Kraft
+    reform: String,
 }
 
 struct StepOption {
@@ -733,6 +735,10 @@ fn form_page(
         step_old,
         derived_comparable,
         blocked_until,
+        reform: contract
+            .reform
+            .map(|since| since.to_string())
+            .unwrap_or_default(),
         comparables,
         limits,
         action,
@@ -1688,8 +1694,12 @@ struct SenderForm {
     bank: String,
     unterschrift: String,
     mehrere: String,
+    mietrecht_ab: String,
     zurueck: String,
 }
+
+/// Beschluss des Bundestags zu Mietrecht II, danach erst kann es gelten
+const REFORM_PASSED: &str = "2026-12-17";
 
 #[derive(Template)]
 #[template(path = "sender.html")]
@@ -1698,17 +1708,21 @@ struct SenderPage {
     errors: Vec<String>,
     notice: String,
     sender: Sender,
+    /// Seit wann Mietrecht II gilt
+    reform: String,
     back: String,
 }
 
 async fn sender_page(State(state): State<Shared>, Query(query): Query<NoticeQuery>) -> PageResult {
     let db = state.db().await?;
     let sender = contract::sender(&**db).await?;
+    let reform = contract::reform(&**db).await?;
     render(&SenderPage {
         nav: "objekte",
         errors: Vec::new(),
         notice: query.hinweis,
         sender,
+        reform: reform.map(Date::iso).unwrap_or_default(),
         back: back_path(&query.zurueck).unwrap_or_default(),
     })
 }
@@ -1735,12 +1749,31 @@ async fn save_sender(State(state): State<Shared>, Form(form): Form<SenderForm>) 
             .join("\n"),
         plural: form.mehrere == "ja",
     };
+    let mut errors = Vec::new();
     if !sender.is_complete() {
+        errors.push("Name, Straße, PLZ und Ort werden für den Briefkopf gebraucht.".into());
+    }
+    let reform = Date::parse(&form.mietrecht_ab);
+    if reform.is_none() && !form.mietrecht_ab.trim().is_empty() {
+        errors.push(format!(
+            "Mietrecht II: „{}“ ist kein gültiges Datum (TT.MM.JJJJ).",
+            form.mietrecht_ab.trim()
+        ));
+    }
+    if reform.is_some_and(|since| since.iso().as_str() <= REFORM_PASSED) {
+        errors.push(
+            "Mietrecht II: Der Bundestag hat das Gesetz erst am 17.12.2026 beschlossen, es gilt ab \
+             dem Tag nach der Verkündung im Bundesgesetzblatt."
+                .into(),
+        );
+    }
+    if !errors.is_empty() {
         return render(&SenderPage {
             nav: "objekte",
-            errors: vec!["Name, Straße, PLZ und Ort werden für den Briefkopf gebraucht.".into()],
+            errors,
             notice: String::new(),
             sender,
+            reform: form.mietrecht_ab,
             back: back_path(&form.zurueck).unwrap_or_default(),
         });
     }
@@ -1763,6 +1796,11 @@ async fn save_sender(State(state): State<Shared>, Form(form): Form<SenderForm>) 
             &sender.signature,
             &sender.plural,
         ],
+    )
+    .await?;
+    db.execute(
+        "UPDATE rent_letters.settings SET tenancy_reform = $1::text::date",
+        &[&reform.map(Date::iso)],
     )
     .await?;
     if let Some(back) = back_path(&form.zurueck) {

@@ -5,7 +5,9 @@
 //! - § 559: 8 % im Jahr, Erhaltungsanteil nach Angabe. Für den Einbau einer Heizung gilt auch
 //!   hier die Grenze von 0,50 € je m² (Abs. 3a Satz 3).
 //! - § 559c, vereinfachtes Verfahren: höchstens 10.000 € geltend gemachte Kosten je Wohnung,
-//!   pauschal 30 % Erhaltung.
+//!   pauschal 30 % Erhaltung. „Mietrecht II“ (BT-Drs. 21/6807, vom Bundestag am 17.12.2026 in der
+//!   Fassung 21/9936 beschlossen) hebt die Grenze ab dem Tag nach der Verkündung auf 20.000 € an,
+//!   außer für vorher angekündigte Maßnahmen. Das Datum steht in `rent_letters.settings`.
 //! - § 559e, Heizung mit Förderung: 10 % im Jahr, pauschal 15 % Erhaltung außer für Heizungen
 //!   mit Gas, Heizöl oder Flüssiggas (§ 43 GModG), Drittmittel werden abgezogen. Über § 559e
 //!   Abs. 4 geht auch dafür das vereinfachte Verfahren.
@@ -20,6 +22,8 @@ use crate::{
 
 /// Höchste Kosten je Wohnung im vereinfachten Verfahren (§ 559c Abs. 1 Satz 1 BGB)
 pub const SIMPLIFIED_LIMIT: i64 = 1_000_000;
+/// Dasselbe nach Mietrecht II
+pub const SIMPLIFIED_LIMIT_REFORM: i64 = 2_000_000;
 /// Anrechnung früherer Kosten und Sperre danach (§ 559c Abs. 2 und 4 BGB)
 const SIMPLIFIED_MONTHS: i32 = 60;
 /// Grenze für Heizungen in Cent je m² (§ 559 Abs. 3a Satz 3, § 559e Abs. 3 BGB)
@@ -170,6 +174,20 @@ impl Costs {
 
 pub fn simplified(input: &Input) -> bool {
     input.mod_vereinfacht == "ja"
+}
+
+/// Kostengrenze des vereinfachten Verfahrens. Mietrecht II gilt seit `reform`, aber nicht für
+/// Maßnahmen, die dem Mieter vorher angekündigt wurden (Übergangsvorschrift im EGBGB, Abs. 3).
+/// None: Der Zugang der Ankündigung fehlt, und von ihm hängt die Grenze ab.
+pub fn cost_limit(input: &Input, reform: Option<Date>, receipt: Date) -> Option<i64> {
+    let Some(since) = reform.filter(|since| receipt >= *since) else {
+        return Some(SIMPLIFIED_LIMIT);
+    };
+    if input.mod_angekuendigt == "ja" && Date::parse(&input.mod_angekuendigt_am)? < since {
+        Some(SIMPLIFIED_LIMIT)
+    } else {
+        Some(SIMPLIFIED_LIMIT_REFORM)
+    }
 }
 
 pub fn heating(input: &Input) -> Heating {

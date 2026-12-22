@@ -96,7 +96,7 @@ Bitte überweisen Sie ab << ab|monat >> den neuen Betrag<% if absender.iban %> w
 Im vereinfachten Verfahren findet eine Härtefallabwägung nach §~559 Abs.~4 BGB nicht statt (§~559c Abs.~1 Satz~3 BGB). Dafür sind Mieterhöhungen nach §~559 und §~559e BGB in den fünf Jahren nach Zugang dieses Schreibens grundsätzlich ausgeschlossen (§~559c Abs.~4 BGB).
 
 <% endif %>
-<% if not foerderung %>
+<% if m.kuendigungsrecht %>
 Nach §~561 BGB können Sie das Mietverhältnis wegen dieser Erhöhung bis zum Ablauf des zweiten Monats nach Zugang dieses Schreibens außerordentlich zum Ablauf des übernächsten Monats kündigen; die Erhöhung tritt dann nicht ein.
 <% endif %>
 <% endblock %>
