@@ -142,6 +142,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.24.2 (2026-12-22)
+
+- Interner Umbau: gemeinsamer Code (Menü, Seitenrahmen, Anmeldung) kommt aus immobilien-stack
+
 ### 0.24.1 (2026-12-22)
 
 - Menüpunkt „Belege“ entfernt (Service receipts entfällt)
