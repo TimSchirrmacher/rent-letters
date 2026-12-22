@@ -2,7 +2,7 @@
 //! rent_check_reader), Einheit und Anschrift aus den Stammdaten (properties_reader). Neue
 //! Sollmieten trägt der Service über die Rolle rent_check_amounts_writer ein.
 
-use tokio_postgres::{GenericClient, error::SqlState};
+use tokio_postgres::GenericClient;
 
 use crate::{
     components::UnitPart,
@@ -423,17 +423,7 @@ pub fn join_in(items: &[String], language: &str) -> String {
     }
 }
 
-/// Fehlende Rechte oder Tabellen anderer Services: der Stack ist noch nicht eingerichtet
-pub fn is_missing_access(error: &tokio_postgres::Error) -> bool {
-    [
-        SqlState::INSUFFICIENT_PRIVILEGE,
-        SqlState::UNDEFINED_TABLE,
-        SqlState::INVALID_SCHEMA_NAME,
-        SqlState::UNDEFINED_COLUMN,
-    ]
-    .iter()
-    .any(|code| error.code() == Some(code))
-}
+pub use common::access::is_missing_access;
 
 pub const NO_ACCESS: &str = "Die Mietverhältnisse der Eingangskontrolle sind nicht lesbar. \
     Der Stack richtet die Leserechte ein (db-init), danach erscheinen sie hier.";
@@ -484,6 +474,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
             unit_parts.push(UnitPart {
                 id,
                 name: part.name.clone(),
+                ..UnitPart::default()
             });
         }
     }
@@ -680,7 +671,7 @@ async fn compositions(db: &impl GenericClient, contract: i32) -> Result<Vec<Stor
 async fn components(db: &impl GenericClient, unit: i32) -> Result<Vec<UnitPart>, AppError> {
     match db
         .query(
-            "SELECT id, name FROM properties.unit_parts WHERE unit_id = $1
+            "SELECT id, kind, name FROM properties.unit_parts WHERE unit_id = $1
              ORDER BY array_position(ARRAY['parking', 'garage', 'kitchen', 'furniture',
                                            'garden', 'other'], kind), name",
             &[&unit],
@@ -691,7 +682,8 @@ async fn components(db: &impl GenericClient, unit: i32) -> Result<Vec<UnitPart>,
             .iter()
             .map(|row| UnitPart {
                 id: row.get(0),
-                name: row.get(1),
+                kind: row.get(1),
+                name: row.get(2),
             })
             .collect()),
         Err(error) if is_missing_access(&error) => Ok(Vec::new()),

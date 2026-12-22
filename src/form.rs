@@ -2870,6 +2870,7 @@ pub mod sample {
             components: vec!["Stellplatz 3".into()],
             unit_parts: vec![crate::components::UnitPart {
                 id: 7,
+                kind: "parking".into(),
                 name: "Stellplatz 3".into(),
             }],
             lease_date: String::new(),
@@ -4075,7 +4076,8 @@ mod tests {
 
     #[test]
     fn builtin_templates_render() {
-        let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
+        let templates =
+            common::tex::Templates::new("/nicht/vorhanden".into(), &crate::tex::TEMPLATES);
         for (language, closing, many) in [
             ("de", "Mit freundlichen", false),
             ("en", "Yours sincerely", false),
@@ -4121,7 +4123,8 @@ mod tests {
 
     #[test]
     fn modernization_letters_explain_the_procedure() {
-        let templates = crate::tex::Templates::new(std::path::PathBuf::from("/nicht/vorhanden"));
+        let templates =
+            common::tex::Templates::new("/nicht/vorhanden".into(), &crate::tex::TEMPLATES);
         let letters = |language: &str| -> Vec<String> {
             sample::inputs(Kind::Modernization)
                 .into_iter()

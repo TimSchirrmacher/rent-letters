@@ -24,8 +24,7 @@ use crate::{
     mail::{self, MailForm, Summary},
     rent,
     session::encode,
-    steps,
-    store::Store,
+    steps, store,
     tex::TEMPLATES,
     web::{self, AppError, PageResult, Shared, render},
 };
@@ -70,15 +69,6 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
         .route("/objekte/schreiben/{id}/mail", post(send_mail))
         .route("/objekte/schreiben/{id}/versand", get(mail_status))
-        .route("/objekte/schreiben/health", get(web::health))
-        .route("/objekte/schreiben/static/app.css", get(web::css))
-        .route("/objekte/schreiben/static/datum.js", get(web::datum))
-        .route(
-            "/objekte/schreiben/static/komponenten.js",
-            get(web::komponenten),
-        )
-        .route("/objekte/schreiben/static/favicon.svg", get(web::favicon))
-        .route("/objekte/schreiben/static/htmx.min.js", get(web::htmx))
 }
 
 fn redirect_with(path: &str, notice: &str) -> Response {
@@ -1079,7 +1069,13 @@ pub(crate) async fn produce(
             (id, Some(row.get::<_, String>(0)))
         }
     };
-    let file = Store::name(id, &draft.date.iso(), kind.label(), &contract.tenant);
+    let file = store::name(
+        web::FOLDER,
+        id,
+        &draft.date.iso(),
+        kind.label(),
+        &contract.tenant,
+    );
     tx.execute(
         "UPDATE rent_letters.letters SET file = $2 WHERE id = $1",
         &[&id, &file],
