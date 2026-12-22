@@ -144,6 +144,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.24.1 (2026-12-22)
+
+- Menüpunkt „Belege“ entfernt (Service receipts entfällt)
+
 ### 0.24.0 (2026-12-20)
 
 - Modernisierung: vereinfachtes Verfahren nach § 559c BGB wählbar (bis 10.000 € je Wohnung, pauschal 30 % Erhaltung, Anrechnung früherer Kosten, Sperre für fünf Jahre)
