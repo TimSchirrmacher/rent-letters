@@ -3228,7 +3228,10 @@ mod tests {
         error(with(&contract, "20000", "2026-09-30"), "vor dem 01.10.2026");
         assert_eq!(increase(&with(&contract, "10000", "2026-09-30")), 4_667);
         error(with(&contract, "10000", ""), "wann der Mieter");
-        error(with(&contract, "10000", "31.02.2026"), "kein gültiges Datum");
+        error(
+            with(&contract, "10000", "31.02.2026"),
+            "kein gültiges Datum",
+        );
         // Nicht angekündigt: neue Grenze, sechs Monate später
         let outcome = run_costs(&contract, |input| {
             simplify(input);
