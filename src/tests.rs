@@ -937,6 +937,9 @@ async fn lists_what_is_due_for_the_tasks() {
             ),
         ]
     );
+    let repeated: Vec<i32> =
+        s.db.list("SELECT ref_id FROM rent_letters.due WHERE repeat_months = 12 ORDER BY 1");
+    assert_eq!(repeated, [1, 7, 8]);
     let link: String =
         s.db.get("SELECT links->0->>'href' FROM rent_letters.due WHERE ref_id = 3");
     assert_eq!(link, new_letter(3, "staffel"));

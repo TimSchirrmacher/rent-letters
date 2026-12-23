@@ -6,7 +6,8 @@
 //! Steht in rent_letters.due, eine Zeile je Mietverhältnis, Art und Anlass. Der Anlass bleibt
 //! gleich, bis die Miete sich ändert (Monat der Stufe, bei Index- und Vergleichsmiete der Monat,
 //! seit dem die Kaltmiete unverändert ist), damit tasks eine erledigte Aufgabe nicht neu anlegt.
-//! Ist das passende Schreiben erzeugt, fällt die Zeile weg. Neu berechnet beim Start, alle zehn
+//! Ist das passende Schreiben erzeugt, fällt die Zeile weg. Die Prüfung der Vergleichsmiete legt
+//! tasks ein Jahr nach dem Abhaken wieder vor (repeat_months). Neu berechnet beim Start, alle zehn
 //! Minuten und nach dem Erzeugen oder Löschen eines Schreibens.
 
 use std::time::Duration;
@@ -22,6 +23,10 @@ use crate::{
     legal::{self, History},
     web::{AppError, Shared},
 };
+
+/// Ist eine Erhöhung bis zur Vergleichsmiete geprüft, aber nicht verlangt, steht die nächste
+/// Prüfung nach einem Jahr an.
+const REVIEW_MONTHS: i32 = 12;
 
 /// Was bei einem Mietverhältnis als Nächstes ansteht
 #[derive(Debug, PartialEq, Eq)]
@@ -228,8 +233,8 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
     for row in &rows {
         tx.execute(
             "INSERT INTO rent_letters.due AS d
-                 (kind, ref_id, occasion, title, note, due_date, links)
-             VALUES ($1, $2, $3, $4, $5, $6::text::date, $7)
+                 (kind, ref_id, occasion, title, note, due_date, links, repeat_months)
+             VALUES ($1, $2, $3, $4, $5, $6::text::date, $7, $8)
              ON CONFLICT (kind, ref_id, occasion) DO UPDATE
              SET title = excluded.title, note = excluded.note, due_date = excluded.due_date,
                  links = excluded.links, updated_at = now()
@@ -244,6 +249,7 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
                 &row.note,
                 &row.due,
                 &row.links,
+                &row.repeat,
             ],
         )
         .await?;
@@ -268,6 +274,8 @@ struct Row {
     note: String,
     due: String,
     links: serde_json::Value,
+    /// Wiedervorlage so viele Monate nach dem Abhaken
+    repeat: Option<i32>,
 }
 
 fn row(
@@ -292,6 +300,7 @@ fn row(
     let (title, note) = describe(&due, &item.tenant, &place, settings);
     Some(Row {
         kind: due.kind.code(),
+        repeat: (due.kind == Kind::Comparable).then_some(REVIEW_MONTHS),
         contract: item.id,
         occasion: due.occasion.iso_month(),
         title,
