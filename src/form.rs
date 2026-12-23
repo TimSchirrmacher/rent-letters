@@ -7,7 +7,7 @@ use crate::{
     components::Component,
     contract::{Contract, Sender},
     date::Date,
-    format::{euro, parse_amount},
+    format::{PERCENT, euro, parse_amount, parse_percent},
     legal::{self, Charge, History, Part},
     modernization::{self, Calculation, Cap, Costs, Earlier, Heating},
     rent::{self, Rent, carried_parts},
@@ -685,6 +685,21 @@ impl Check {
                 }
                 None
             }
+            Err(message) => {
+                self.error(format!("{label}: {message}."));
+                None
+            }
+        }
+    }
+
+    /// Prozentsatz in Einheiten von [`PERCENT`]
+    fn percent(&mut self, value: &str, label: &str) -> Option<i64> {
+        match parse_percent(value) {
+            Ok(Some(0)) => {
+                self.error(format!("{label} muss größer als 0 sein."));
+                None
+            }
+            Ok(percent) => percent,
             Err(message) => {
                 self.error(format!("{label}: {message}."));
                 None
@@ -1659,8 +1674,8 @@ fn comparable(
         check.error("Wofür ist der unveränderte Teil der Miete (z. B. „Stellplatz“)?");
     }
     let apartment_old = old.base - surcharge;
-    // Erhöhung in Hundertstel Prozent; ältere Schreiben haben stattdessen die neue Kaltmiete
-    let percent = check.number(&input.prozent, "Erhöhung in %", false);
+    // Ältere Schreiben haben stattdessen die neue Kaltmiete
+    let percent = check.percent(&input.prozent, "Erhöhung in %");
     let entered = if percent.is_none() && !input.neue_kaltmiete.trim().is_empty() {
         check.number(&input.neue_kaltmiete, "Neue Kaltmiete der Wohnung", true)
     } else {
@@ -1794,7 +1809,8 @@ fn comparable(
             if percent <= 0 {
                 check.error("Die Erhöhung in % muss größer als 0 sein.");
             }
-            Some(legal::div_round(apartment_old * (10_000 + percent), 10_000))
+            let whole = 100 * PERCENT;
+            Some(legal::div_round(apartment_old * (whole + percent), whole))
         }
         (None, Some(entered)) => Some(entered),
         (None, None) => max,
@@ -3687,6 +3703,12 @@ mod tests {
             input.prozent = "5".into();
         });
         assert_eq!(outcome.draft.unwrap().new_base, 67_200 + 4_000);
+        // 4,6875 % auf 640 → 670
+        let outcome = run(Kind::Comparable, |input| {
+            input.neue_kaltmiete.clear();
+            input.prozent = "4,6875".into();
+        });
+        assert_eq!(outcome.draft.unwrap().new_base, 67_000 + 4_000);
         // Modernisierung 2025 (+20 €) erhöht die Kappungsgrenze: 640 × 1,2 + 20 = 788
         let mut contract = sample::contract();
         let mut modernized = contract.history.amounts[2].clone();
