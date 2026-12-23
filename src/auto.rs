@@ -170,7 +170,8 @@ fn next_letter(contract: &Contract, letters: &[Letter], settings: &Settings) -> 
             let exists = letters
                 .iter()
                 .any(|letter| letter.kind == Kind::Graduated && letter.effective == step);
-            if exists || today < step.add_days(-lead) {
+            // Ohne künftige Stufe ist die letzte vorbelegt, an sie erinnert niemand mehr
+            if exists || step <= month || today < step.add_days(-lead) {
                 return None;
             }
             // Die Stufe steht schon in der Eingangskontrolle

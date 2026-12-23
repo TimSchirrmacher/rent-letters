@@ -206,11 +206,13 @@ dependencies = [
  "deadpool-postgres",
  "hmac",
  "minijinja",
+ "postgres",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
  "tokio-postgres",
+ "tower",
 ]
 
 [[package]]
@@ -734,6 +736,20 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "postgres"
+version = "0.19.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1a55372887678206509240ec3c7dccea84d15752ed5a08a5c39ab7c73726def"
+dependencies = [
+ "bytes",
+ "fallible-iterator",
+ "futures-util",
+ "log",
+ "tokio",
+ "tokio-postgres",
+]
 
 [[package]]
 name = "postgres-protocol"

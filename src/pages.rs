@@ -94,6 +94,12 @@ fn back_path(path: &str) -> Option<String> {
     valid.then(|| path.to_owned())
 }
 
+/// Änderung der Miete mit Vorzeichen, z. B. „+26,25 €“
+fn signed(cents: i64) -> String {
+    let sign = if cents < 0 { "−" } else { "+" };
+    format!("{sign}{}", euro(cents.abs()))
+}
+
 fn reason_label(reason: &str) -> &'static str {
     match reason {
         "contract" => "Mietvertrag",
@@ -633,11 +639,10 @@ fn form_page(
             steps.push(StepOption {
                 value: from.iso_month(),
                 label: format!(
-                    "{}: {} ({}{}){}",
+                    "{}: {} ({}){}",
                     from.short_month(),
                     euro(base),
-                    if base >= before { "+" } else { "−" },
-                    euro((base - before).abs()),
+                    signed(base - before),
                     if from <= month { ", zuletzt" } else { "" }
                 ),
                 selected,
@@ -1287,6 +1292,7 @@ struct LetterPage {
     effective: String,
     old: String,
     new: String,
+    /// Mit Vorzeichen
     increase: String,
     prepayment: String,
     total: String,
@@ -1449,7 +1455,7 @@ async fn letter_view(
         effective: letter.effective.to_string(),
         old: euro(letter.old_base),
         new: euro(letter.new_base),
-        increase: euro(letter.new_base - letter.old_base),
+        increase: signed(letter.new_base - letter.old_base),
         prepayment: euro(letter.prepayment),
         total: euro(letter.new_base + letter.prepayment),
         recorded: letter.recorded,

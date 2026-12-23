@@ -23,7 +23,7 @@
     {% if !steps.is_empty() %}<dt>Stufen</dt><dd>{% for (month, rent) in steps %}<div>ab {{ month }}: {{ rent }}</div>{% endfor %}</dd>{% endif %}
     {% else %}
     <dt>Neue Miete ab</dt><dd>{{ effective }}</dd>
-    <dt>Kaltmiete</dt><dd>{{ old }} → <b>{{ new }}</b> (+{{ increase }})</dd>
+    <dt>Kaltmiete</dt><dd>{{ old }} → <b>{{ new }}</b> ({{ increase }})</dd>
     <dt>Gesamtmiete</dt><dd>{{ total }} mit {{ prepayment }} Vorauszahlung</dd>
     {% endif %}
     {% if !free %}

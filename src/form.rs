@@ -3812,6 +3812,455 @@ mod tests {
         assert_eq!(entries.term.unwrap().kind, "index");
     }
 
+    /// Meldung und die Eingabe, die sie auslöst
+    type Case = (Kind, &'static str, fn(&mut Input));
+
+    #[test]
+    fn explains_wrong_inputs() {
+        use Kind::{
+            Comparable, Free, Graduated, GraduatedAgreement, Index, IndexAgreement, Modernization,
+        };
+        // Zugang 19.12.2026, bisher 680 € seit 06/2023, Stufe ab 06/2027
+        let cases: &[Case] = &[
+            (Comparable, "Empfänger fehlt.", |i| i.empfaenger.clear()),
+            (Comparable, "mehr als 8 Zeilen", |i| {
+                i.empfaenger = "Zeile\n".repeat(9);
+            }),
+            (Comparable, "nicht vor dem Datum des Schreibens", |i| {
+                i.zugang = "2026-12-01".into();
+            }),
+            (Comparable, "Zugang beim Mieter fehlt.", |i| {
+                i.zugang.clear()
+            }),
+            (IndexAgreement, "Vereinbarung ab fehlt.", |i| i.ab.clear()),
+            (
+                IndexAgreement,
+                "„2027-13“ ist kein gültiger Monat",
+                |i| {
+                    i.ab = "2027-13".into();
+                },
+            ),
+            (Comparable, "Wohnfläche muss größer als 0 sein.", |i| {
+                i.flaeche = "0".into();
+            }),
+            (Comparable, "Wohnfläche: ", |i| i.flaeche = "viel".into()),
+            (Comparable, "frühestens ab 01.03.2027 (§ 558b", |i| {
+                i.ab = "2027-02".into();
+            }),
+            (Modernization, "frühestens ab 01.03.2027 (§ 559b", |i| {
+                i.ab = "2027-02".into();
+            }),
+            (Modernization, "sechs Monate später ohne", |i| {
+                i.mod_angekuendigt.clear();
+                i.ab = "2027-03".into();
+            }),
+            (
+                Graduated,
+                "Das Mietverhältnis beginnt erst 01/2022.",
+                |i| {
+                    i.ab = "2021-05".into();
+                },
+            ),
+            (Graduated, "Neue Kaltmiete fehlt.", |i| {
+                i.ab = "2028-01".into();
+                i.neue_kaltmiete.clear();
+            }),
+            (Free, "Der Betreff hat mehr als 200 Zeichen.", |i| {
+                i.betreff = "x".repeat(201);
+            }),
+            (Free, "Datum des Schreibens fehlt.", |i| i.datum.clear()),
+            (Index, "Der neue Indexwert muss aus einem späteren", |i| {
+                i.index_neu_monat = "2023-01".into();
+            }),
+            (Comparable, "Unveränderter Teil: ", |i| {
+                i.zuschlag = "viel".into();
+            }),
+            (Comparable, "kleiner sein als die Kaltmiete.", |i| {
+                i.zuschlag = "700".into();
+            }),
+            (Comparable, "Wofür ist der unveränderte Teil", |i| {
+                i.zuschlag_text.clear();
+            }),
+            (Comparable, "Kappungsgrenze: 15 oder 20 %.", |i| {
+                i.kappung = "25".into();
+            }),
+            (
+                Comparable,
+                "Erhöhung in %: -1 darf nicht negativ sein.",
+                |i| {
+                    i.prozent = "-1".into();
+                },
+            ),
+            (Comparable, "Erhöhung in % muss größer als 0", |i| {
+                i.prozent = "0".into();
+            }),
+            (Comparable, "höher sein als bisher (640,00", |i| {
+                i.neue_kaltmiete = "600".into();
+            }),
+            (
+                Comparable,
+                "Die Spanne des Mietspiegels ist verdreht.",
+                |i| {
+                    i.spanne_von = "11".into();
+                },
+            ),
+            (
+                Comparable,
+                "liegt über der Spanne des Mietspiegels.",
+                |i| {
+                    i.vergleichsmiete = "11".into();
+                },
+            ),
+            (Comparable, "Sachverständiger fehlt.", |i| {
+                i.begruendung = "gutachten".into();
+            }),
+            (Comparable, "Name der Mietdatenbank fehlt.", |i| {
+                i.begruendung = "datenbank".into();
+            }),
+            (Comparable, "Begründung fehlt.", |i| i.begruendung.clear()),
+            (GraduatedAgreement, "Mindestens eine Stufe", |i| {
+                i.stufen.clear();
+                i.ab = "2027-03".into();
+            }),
+            (GraduatedAgreement, "liegt vor dem Beginn", |i| {
+                i.ab = "2027-08".into();
+            }),
+            (GraduatedAgreement, "nach Monat aufsteigend", |i| {
+                i.stufen = steps::from_lines("2028-03 700\n2027-03 720");
+            }),
+            (
+                GraduatedAgreement,
+                "Staffel endet vor ihrer letzten Stufe",
+                |i| {
+                    i.laufzeit_bis = "2028-01".into();
+                },
+            ),
+            (IndexAgreement, "aus einem Monat vor dem Beginn", |i| {
+                i.index_alt_monat = "2027-03".into();
+            }),
+            (
+                Modernization,
+                "Instandhaltungsanteil: -5 darf nicht negativ sein.",
+                |i| {
+                    i.mod_instandhaltung = "-5".into();
+                },
+            ),
+            (Modernization, "Drittmittel: ", |i| {
+                i.mod_drittmittel = "viel".into();
+            }),
+            (
+                Modernization,
+                "Ankündigung liegt nach dem Abschluss",
+                |i| {
+                    simplify(i);
+                    i.mod_angekuendigt_am = "2026-11-01".into();
+                },
+            ),
+            (Modernization, "Bitte die durchgeführten Maßnahmen", |i| {
+                i.mod_massnahmen.clear();
+            }),
+            (Modernization, "erst nach Abschluss der Maßnahmen", |i| {
+                i.mod_abschluss = "2027-01-10".into();
+            }),
+            (Modernization, "Kosten der Maßnahmen fehlt.", |i| {
+                i.mod_kosten.clear();
+            }),
+            (Modernization, "kleiner als die dieser Wohnung.", |i| {
+                i.mod_flaeche_gesamt = "50".into();
+            }),
+            (Modernization, "höher als die Kosten insgesamt.", |i| {
+                i.mod_heizung = "foerderung".into();
+                i.mod_fossil = "70000".into();
+            }),
+            (Modernization, "bleiben keine Kosten.", |i| {
+                i.mod_instandhaltung = "60000".into();
+            }),
+            // 42.000 € × 72,5 / 300 m², davon 8 % im Jahr
+            (Modernization, "Höchstens 67,67\u{a0}€ im Monat", |i| {
+                i.mod_erhoehung = "70".into();
+            }),
+        ];
+        for (kind, message, change) in cases {
+            let outcome = run(*kind, change);
+            let found = outcome.errors.iter().any(|error| error.contains(message));
+            assert!(found, "{kind:?}: „{message}“ fehlt in {:?}", outcome.errors);
+            assert!(outcome.draft.is_none());
+        }
+    }
+
+    #[test]
+    fn warns_of_unusual_inputs() {
+        use Kind::{GraduatedAgreement, Index, IndexAgreement, Modernization};
+        let cases: &[Case] = &[
+            (
+                Index,
+                "Üblich ist der zuletzt veröffentlichte Monat.",
+                |i| {
+                    i.index_neu_monat = "2026-05".into();
+                },
+            ),
+            (
+                IndexAgreement,
+                "Üblich ist der zuletzt veröffentlichte",
+                |i| {
+                    i.index_alt_monat = "2026-05".into();
+                },
+            ),
+            (GraduatedAgreement, "Ab 03/2028 sinkt die Miete.", |i| {
+                i.stufen = steps::from_lines("2027-03 700\n2028-03 690");
+            }),
+            (Modernization, "Kein Erhaltungsanteil für die Gas-", |i| {
+                i.mod_heizung = "foerderung".into();
+                i.mod_fossil = "5000".into();
+                i.mod_instandhaltung.clear();
+            }),
+            (
+                Modernization,
+                "mehr als 10 % über der angekündigten",
+                |i| {
+                    i.mod_angekuendigt_betrag = "50".into();
+                    i.mod_erhoehung = "60".into();
+                },
+            ),
+        ];
+        for (kind, message, change) in cases {
+            let outcome = run(*kind, change);
+            let found = outcome.warnings.iter().any(|text| text.contains(message));
+            assert!(
+                found,
+                "{kind:?}: „{message}“ fehlt in {:?}",
+                outcome.warnings
+            );
+            assert!(outcome.draft.is_some(), "{message}: {:?}", outcome.errors);
+        }
+    }
+
+    /// Vertragsart in der Eingangskontrolle
+    fn term(kind: &str, from: &str, until: Option<&str>) -> legal::Term {
+        legal::Term {
+            kind: kind.into(),
+            from: Date::parse(from).unwrap(),
+            until: until.and_then(Date::parse),
+        }
+    }
+
+    #[test]
+    fn checks_the_input_against_the_contract() {
+        use Kind::{
+            Comparable, Graduated, GraduatedAgreement, Index, IndexAgreement, Modernization,
+        };
+        type Change = fn(&mut Contract);
+        /// Ob die Meldung ein Fehler ist oder nur ein Hinweis
+        const ERROR: bool = true;
+        const HINT: bool = false;
+        let cases: &[(Kind, bool, &str, Change)] = &[
+            (
+                Comparable,
+                ERROR,
+                "Das Mietverhältnis endet 01/2027",
+                |c| {
+                    c.history.end = Date::parse("2027-01-01");
+                },
+            ),
+            (Comparable, ERROR, "ist vor 03/2027 keine Sollmiete", |c| {
+                c.history.amounts.clear();
+            }),
+            (
+                Comparable,
+                ERROR,
+                "eine Staffelmiete bis 01/2028 vereinbart",
+                |c| {
+                    c.history.terms = vec![term("graduated", "2022-01-01", Some("2028-01-01"))];
+                },
+            ),
+            (
+                Comparable,
+                HINT,
+                "sind Staffel- oder Indexmieten vermerkt",
+                |c| {
+                    c.history.amounts[1].reason = "index".into();
+                },
+            ),
+            (Comparable, HINT, "Sie stützt die Erhöhung nicht.", |c| {
+                c.comparables = vec![crate::contract::Comparable {
+                    unit_id: 9,
+                    line: "Weg 1: Nettokaltmiete 9,00 € je m²".into(),
+                    per_square_metre: 900,
+                }];
+            }),
+            (
+                Graduated,
+                ERROR,
+                "Die neue Kaltmiete ist dieselbe wie bisher.",
+                |c| {
+                    c.history.amounts[3].base = 68_000;
+                },
+            ),
+            (Graduated, HINT, "ist niedriger als die bisherige.", |c| {
+                c.history.amounts[3].base = 60_000;
+            }),
+            (Graduated, HINT, "sind es erst 10 Monate.", |c| {
+                c.history.amounts[2].from = Date::parse("2026-08-01").unwrap();
+                c.history.amounts[2].base = 69_000;
+            }),
+            (
+                Index,
+                ERROR,
+                "Für 02/2027 ist eine Staffelmiete als Vertragsart",
+                |c| {
+                    c.history.terms = vec![term("graduated", "2022-01-01", None)];
+                },
+            ),
+            (
+                Index,
+                HINT,
+                "keine Indexmiete als Vertragsart hinterlegt.",
+                |c| {
+                    c.history.terms = vec![term("standard", "2022-01-01", None)];
+                },
+            ),
+            (Index, HINT, "sind Staffeln vermerkt.", |c| {
+                c.history.amounts[1].reason = "graduated".into();
+            }),
+            (
+                Index,
+                ERROR,
+                "eine Anpassung gilt frühestens ab 01.06.2027.",
+                |c| {
+                    c.history.amounts[1].from = Date::parse("2026-06-01").unwrap();
+                    c.history.amounts.remove(2);
+                },
+            ),
+            (
+                Index,
+                HINT,
+                "Auf das Basisjahr 2020 lässt sich die Reihe",
+                |c| {
+                    let mut vpi = crate::vpi::sample::vpi();
+                    vpi.base_year = 2015;
+                    c.vpi = Some(vpi);
+                },
+            ),
+            (
+                GraduatedAgreement,
+                HINT,
+                "ist schon eine Staffelmiete hinterlegt.",
+                |c| {
+                    c.history.terms = vec![term("graduated", "2022-01-01", None)];
+                },
+            ),
+            (
+                GraduatedAgreement,
+                HINT,
+                "Die Staffelmiete ersetzt sie",
+                |c| {
+                    c.history.terms = vec![term("index", "2022-01-01", None)];
+                },
+            ),
+            (
+                GraduatedAgreement,
+                HINT,
+                "Die erste Stufe (03/2027) kommt",
+                |c| {
+                    c.history.amounts[1].from = Date::parse("2026-06-01").unwrap();
+                    c.history.amounts.remove(2);
+                },
+            ),
+            (
+                IndexAgreement,
+                HINT,
+                "ist schon eine Indexmiete hinterlegt.",
+                |c| {
+                    c.history.terms = vec![term("index", "2022-01-01", None)];
+                },
+            ),
+            (IndexAgreement, HINT, "Die Indexmiete ersetzt sie", |c| {
+                c.history.terms = vec![term("graduated", "2022-01-01", None)];
+            }),
+            (
+                Modernization,
+                ERROR,
+                "keine Erhöhung nach Modernisierung vorgesehen.",
+                |c| {
+                    c.history.terms = vec![term("index", "2022-01-01", None)];
+                },
+            ),
+            (Modernization, ERROR, "schon ausgeschöpft.", |c| {
+                c.history.amounts[1].reason = "modernization".into();
+                c.history.amounts[1].base = 95_000;
+                c.history.amounts[2].base = 95_000;
+            }),
+        ];
+        for (kind, is_error, message, change) in cases {
+            let mut contract = sample::contract();
+            change(&mut contract);
+            let mut input = sample::input(*kind);
+            if !contract.comparables.is_empty() {
+                input.begruendung = "wohnungen".into();
+                input.wohnungen = format!("{}\nWeg 2\nWeg 3", contract.comparables[0].line);
+            }
+            let outcome = evaluate(*kind, &input, &contract, &sample::sender());
+            let list = if *is_error {
+                &outcome.errors
+            } else {
+                &outcome.warnings
+            };
+            assert!(
+                list.iter().any(|text| text.contains(message)),
+                "{kind:?}: „{message}“ fehlt in {:?} {:?}",
+                outcome.errors,
+                outcome.warnings
+            );
+            assert_eq!(
+                outcome.draft.is_none(),
+                *is_error,
+                "{message}: {:?}",
+                outcome.errors
+            );
+        }
+    }
+
+    #[test]
+    fn takes_over_the_last_letter() {
+        let contract = sample::contract();
+        // Index: nach einer Vereinbarung deren Ausgangswert, nach einer Anpassung der neue Wert
+        let agreement = sample::input(Kind::IndexAgreement);
+        let next = Input::prefill(
+            Kind::Index,
+            &contract,
+            Some(&agreement),
+            Some((Kind::IndexAgreement, &agreement)),
+        );
+        assert_eq!(
+            (next.index_alt.as_str(), next.index_alt_monat.as_str()),
+            ("121,4", "2026-11")
+        );
+        let last = sample::input(Kind::Index);
+        let next = Input::prefill(
+            Kind::Index,
+            &contract,
+            Some(&last),
+            Some((Kind::Index, &last)),
+        );
+        assert_eq!(
+            (next.index_alt.as_str(), next.index_alt_monat.as_str()),
+            ("123,6", "2026-11")
+        );
+        // Vergleichsmiete: die Begründung bleibt, Beträge und Datum gelten neu
+        let mut last = sample::input(Kind::Comparable);
+        last.datum = "2023-01-02".into();
+        last.zusatz = "Nur damals".into();
+        let next = Input::prefill(
+            Kind::Comparable,
+            &contract,
+            Some(&last),
+            Some((Kind::Comparable, &last)),
+        );
+        assert_eq!(next.mietspiegel, last.mietspiegel);
+        assert_eq!(next.datum, contract.today.iso());
+        assert!(next.neue_kaltmiete.is_empty() && next.zusatz.is_empty());
+    }
+
     #[test]
     fn terms_block_other_kinds() {
         let mut contract = sample::contract();

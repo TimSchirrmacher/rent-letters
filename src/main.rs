@@ -6,6 +6,8 @@ mod mail;
 mod modernization;
 mod pages;
 mod rent;
+#[cfg(test)]
+mod tests;
 mod tex;
 mod vpi;
 mod web;
