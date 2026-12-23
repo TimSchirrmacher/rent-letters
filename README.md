@@ -142,6 +142,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.25.5 (2026-12-23)
+
+- Buch in der Kopfzeile führt zum passenden Abschnitt der Anleitung
+
 ### 0.25.4 (2026-12-23)
 
 - Aufgaben: Eine abgehakte Prüfung der Vergleichsmiete kommt nach einem Jahr wieder
