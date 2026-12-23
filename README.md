@@ -142,6 +142,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.25.2 (2026-12-23)
+
+- Die Automatik erinnert nicht mehr an eine Staffelstufe, die schon gilt
+- Sinkt die Miete, steht vor dem Unterschied nur noch ein Minus
+
 ### 0.25.1 (2026-12-22)
 
 - Menüpunkte Kredite, Prognose und Steuer
