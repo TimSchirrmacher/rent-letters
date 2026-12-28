@@ -12,9 +12,12 @@
 VPI (<< index.basis >>~=~100) for << index.alt_monat|monat >> & << index.alt|zahl >> \\
 VPI (<< index.basis >>~=~100) for << index.neu_monat|monat >> & << index.neu|zahl >> \\
 Change & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.prozent|prozent >> \\
+<% if index.begrenzt %>
+Of which counts towards the rent (see below) & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.zaehlt|prozent >> \\
+<% endif %>
 \midrule
 Net rent so far & << miete.alt|euro >> \\
-Net rent according to the index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >> & << index.berechnet|euro >> \\
+Net rent according to the index<% if not index.begrenzt %>: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >><% endif %> & << index.berechnet|euro >> \\
 <% if index.weniger %>
 New net rent (less than possible) & << miete.neu|euro >> \\
 <% endif %>
@@ -24,6 +27,22 @@ New net rent (less than possible) & << miete.neu|euro >> \\
 \end{tabular}
 \end{center}
 
+<% if index.begrenzt %>
+The apartment is located in an area with a reduced cap on rent increases (Section~558(3) BGB). A change in the index of more than 3~\% within one year therefore counts only half to the extent that it exceeds 3~\% (Section~557b(4) BGB). For an incomplete year the limit applies pro rata by full months. The calculation is made for each year from the month of the previous index figure, and the changes of the individual years are multiplied:
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Period & VPI & Change & of which counts \\
+\midrule
+<% for jahr in index.jahre %>
+<< jahr.von|monat >> to << jahr.bis|monat >> & << jahr.alt|zahl >> $\to$ << jahr.neu|zahl >> & <% if jahr.gesunken %>$-$<% else %>+<% endif %>\,<< jahr.prozent|prozent >> & <% if jahr.gesunken %>$-$<% else %>+<% endif %>\,<< jahr.zaehlt|prozent >> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+
+<% endif %>
 The adjusted rent is payable from \textbf{<< ab|datum >>}, which is at the earliest the beginning of the month after next following receipt of this declaration (Section~557b(3) BGB). Your monthly rent will then be:
 
 \begin{center}

@@ -1013,7 +1013,7 @@ pub(crate) async fn produce(
             return Ok(Err(outcome));
         }
     };
-    if let Some(message) = form::missing_procedure(&template, &draft.context, &tex) {
+    if let Some(message) = form::missing_explanation(&template, &draft.context, &tex) {
         outcome.errors.push(message);
         return Ok(Err(outcome));
     }
@@ -2078,14 +2078,9 @@ async fn template_upload(
         if !name.starts_with("rahmen.") && name != template {
             continue;
         }
-        for mut input in form::sample::inputs(kind) {
+        for (mut input, contract) in form::sample::cases(kind) {
             input.sprache = language.into();
-            let outcome = form::evaluate(
-                kind,
-                &input,
-                &form::sample::contract(),
-                &form::sample::sender(),
-            );
+            let outcome = form::evaluate(kind, &input, &contract, &form::sample::sender());
             let draft = outcome
                 .draft
                 .ok_or_else(|| anyhow::anyhow!("Beispieldaten {kind:?} ungültig"))?;
@@ -2096,7 +2091,7 @@ async fn template_upload(
                 Ok(tex) => tex,
                 Err(message) => return error(format!("{name}: {message}")),
             };
-            if let Some(message) = form::missing_procedure(&template, &draft.context, &tex) {
+            if let Some(message) = form::missing_explanation(&template, &draft.context, &tex) {
                 return error(message);
             }
             match state.builder.build(&tex).await {

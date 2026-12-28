@@ -219,11 +219,13 @@
       {% if !official.is_empty() %}<div><span>Indexwert bisher</span><b>{% if preview.old_index.is_empty() %}–{% else %}{{ preview.old_index }}{% endif %}</b></div>
       <div><span>Indexwert neu</span><b>{% if preview.new_index.is_empty() %}–{% else %}{{ preview.new_index }}{% endif %}</b></div>{% endif %}
       <div><span>Änderung</span><b>{% if preview.percent.is_empty() %}–{% else %}{{ preview.percent }}{% endif %}</b></div>
+      {% if !preview.counted.is_empty() %}<div><span>Davon zählt</span><b>{{ preview.counted }}</b><small>§ 557b Abs. 4 BGB</small></div>{% endif %}
       <div><span>Neue Miete ab</span><b>{% if preview.effective.is_empty() %}–{% else %}{{ preview.effective }}{% endif %}</b></div>
       <div><span>Neue Kaltmiete</span><b>{% if preview.new_base.is_empty() %}–{% else %}{{ preview.new_base }}{% endif %}</b>{% if !preview.old_base.is_empty() %}<small>bisher {{ preview.old_base }}</small>{% endif %}</div>
-      <span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Berechnet, nicht einzutragen: Indexwerte aus den Monaten{% if official.is_empty() %} (ohne amtliche Werte die eingetragenen){% endif %}, die neue Miete ab dem übernächsten Monat nach Zugang (§ 557b Abs. 3 BGB) und die neue Kaltmiete genau nach der Änderung des Index.</span><span>Ändert sich ein Monat oder der Zugang, wird neu gerechnet.</span></span></span>
+      <span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Berechnet, nicht einzutragen: Indexwerte aus den Monaten{% if official.is_empty() %} (ohne amtliche Werte die eingetragenen){% endif %}, die neue Miete ab dem übernächsten Monat nach Zugang (§ 557b Abs. 3 BGB) und die neue Kaltmiete genau nach der Änderung des Index.</span>{% if !reform.is_empty() %}<span>Seit Mietrecht II ({{ reform }}) zählt in Gebieten mit gesenkter Kappungsgrenze eine Änderung von mehr als 3 % im Jahr nur zur Hälfte, soweit sie darüber liegt (§ 557b Abs. 4 BGB). Ob das Objekt in einem solchen Gebiet liegt, steht unter Objekte.</span>{% endif %}<span>Ändert sich ein Monat oder der Zugang, wird neu gerechnet.</span></span></span>
     </div>
     {% endif %}
+    {% if !preview.missing.is_empty() %}<p class="muted">{{ preview.missing }}</p>{% endif %}
     {% if !index_rows.is_empty() %}
     <div class="index-values">
       <h3>Indexwerte<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>{{ official }}. Die letzten 13 veröffentlichten Monate, dazu {% if art == "index" %}der bisherige und der neue Monat{% else %}der Monat des Ausgangswerts{% endif %}.</span>{% if art == "index" %}<span>Die Änderung bezieht sich auf den bisherigen Wert; um so viel ändert sich die Kaltmiete.</span>{% endif %}</span></span></h3>

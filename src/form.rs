@@ -8,7 +8,7 @@ use crate::{
     contract::{Contract, Sender},
     date::Date,
     format::{PERCENT, euro, parse_amount, parse_percent},
-    legal::{self, Charge, History, Part},
+    legal::{self, Charge, History, LimitedIndex, Part},
     modernization::{self, Calculation, Cap, Costs, Earlier, Heating},
     rent::{self, Rent, carried_parts},
     steps::{self, Step},
@@ -457,6 +457,9 @@ impl Input {
         }
         if !contract.clause.is_empty() && matches!(kind, Kind::Graduated | Kind::Index) {
             input.klausel.clone_from(&contract.clause);
+        }
+        if let Some(reduced) = contract.reduced_cap {
+            input.kappung = if reduced { "15" } else { "20" }.into();
         }
         match kind {
             Kind::Graduated => {
@@ -1371,6 +1374,10 @@ pub struct IndexPreview {
     pub new_index: String,
     /// z. B. „+5,28 %“
     pub percent: String,
+    /// Was davon für die Miete zählt, leer ohne Begrenzung nach Mietrecht II
+    pub counted: String,
+    /// Warum sich die neue Miete nicht berechnen lässt
+    pub missing: String,
     /// Neue Miete ab, z. B. „02/2027“
     pub effective: String,
     pub old_base: String,
@@ -1405,6 +1412,62 @@ fn tenths(hundredths: i64) -> String {
     format!("{},{}", hundredths / 100, hundredths % 100 / 10)
 }
 
+/// „+5,28 %“ aus Hundertstel Prozent
+fn signed_percent(value: i64) -> String {
+    format!(
+        "{}{} %",
+        if value < 0 { "−" } else { "+" },
+        crate::format::decimal(value.abs())
+    )
+}
+
+/// Wie sich die Kaltmiete mit dem Index ändert
+enum IndexChange {
+    /// Genau wie der Index
+    Full,
+    /// Mietrecht II: über 3 % im Jahr nur zur Hälfte
+    Limited(LimitedIndex),
+    /// Lässt sich nicht berechnen, mit Meldung
+    Unknown(String),
+}
+
+/// § 557b Abs. 4 BGB (Mietrecht II) gilt für Wohnungen in Gebieten mit gesenkter
+/// Kappungsgrenze, wenn die Erklärung nach dem Inkrafttreten zugeht, auch bei bestehenden
+/// Verträgen.
+fn index_change(
+    contract: &Contract,
+    receipt: Option<Date>,
+    vpi: Option<&Vpi>,
+    old: (Date, i64),
+    new: (Date, i64),
+) -> IndexChange {
+    let in_force = contract
+        .reform
+        .zip(receipt)
+        .is_some_and(|(since, receipt)| receipt >= since);
+    let residential = matches!(contract.unit_kind.as_str(), "apartment" | "");
+    if !in_force || !residential || contract.reduced_cap == Some(false) {
+        return IndexChange::Full;
+    }
+    let change = legal::limited_index(old, new, |month| vpi.and_then(|vpi| vpi.get(month)));
+    match (change, contract.reduced_cap) {
+        (Ok(change), _) if !change.is_limited() => IndexChange::Full,
+        (Ok(change), Some(_)) => IndexChange::Limited(change),
+        (_, None) => IndexChange::Unknown(
+            "Der Index ist in einem Jahr um mehr als 3 % gestiegen oder gefallen. In Gebieten mit \
+             gesenkter Kappungsgrenze zählt der Teil darüber nur zur Hälfte (§ 557b Abs. 4 BGB). \
+             Bitte unter Objekte beim Objekt angeben, ob es in einem solchen Gebiet liegt \
+             („Gesenkte Kappungsgrenze“)."
+                .into(),
+        ),
+        (Err(month), _) => IndexChange::Unknown(format!(
+            "Die Änderung des Index zählt je Jahr nur bis 3 % ganz (§ 557b Abs. 4 BGB). Für die \
+             Rechnung fehlt der amtliche Wert von {}.",
+            month.short_month()
+        )),
+    }
+}
+
 /// Indexwerte aus den Monaten (amtlich, ohne index-sync die eingetragenen), neue Miete ab dem
 /// übernächsten Monat nach Zugang, neue Kaltmiete nach der Änderung des Index
 pub fn index_preview(input: &Input, contract: &Contract) -> IndexPreview {
@@ -1429,16 +1492,25 @@ pub fn index_preview(input: &Input, contract: &Contract) -> IndexPreview {
     if let (Some(old), Some(new)) = (old_index, new_index)
         && old > 0
     {
-        let percent = legal::percent_change(old, new);
-        preview.percent = format!(
-            "{}{} %",
-            if percent < 0 { "−" } else { "+" },
-            crate::format::decimal(percent.abs())
-        );
-        if let Some(base) = old_base
-            && new != old
-        {
-            preview.new_base = euro(legal::indexed(base, old, new));
+        preview.percent = signed_percent(legal::percent_change(old, new));
+        let months = Date::parse_month(&input.index_alt_monat)
+            .zip(Date::parse_month(&input.index_neu_monat));
+        let change = months.map_or(IndexChange::Full, |(from, to)| {
+            let receipt = Date::parse(&input.zugang);
+            index_change(contract, receipt, series.as_deref(), (from, old), (to, new))
+        });
+        let base = old_base.filter(|_| new != old);
+        match change {
+            IndexChange::Full => {
+                preview.new_base = base
+                    .map(|base| euro(legal::indexed(base, old, new)))
+                    .unwrap_or_default();
+            }
+            IndexChange::Limited(change) => {
+                preview.counted = signed_percent(change.percent());
+                preview.new_base = base.map(|base| euro(change.rent(base))).unwrap_or_default();
+            }
+            IndexChange::Unknown(message) => preview.missing = message,
         }
     }
     preview
@@ -1552,22 +1624,74 @@ fn index(
         ));
     }
     let percent = legal::percent_change(old_index, new_index);
-    let signed_percent = format!(
-        "{}{}",
-        if falling { "−" } else { "+" },
-        crate::format::decimal(percent.abs())
+    let change = index_change(
+        contract,
+        Date::parse(&input.zugang),
+        vpi,
+        (old_month, old_index),
+        (new_month, new_index),
     );
-    let calculated = legal::indexed(old.base, old_index, new_index);
+    let limited = match change {
+        IndexChange::Full => None,
+        IndexChange::Limited(change) => Some(change),
+        IndexChange::Unknown(message) => {
+            check.error(message);
+            return (None, String::new());
+        }
+    };
+    let calculated = match &limited {
+        Some(change) => change.rent(old.base),
+        None => legal::indexed(old.base, old_index, new_index),
+    };
+    // Steigt und fällt der Index in verschiedenen Jahren stark, kann die Begrenzung das
+    // Vorzeichen umkehren
+    if limited.is_some() && (calculated - old.base).signum() != (new_index - old_index).signum() {
+        check.error(format!(
+            "Der Index ändert sich um {}, die Kaltmiete nach der Begrenzung je Jahr (§ 557b Abs. 4 \
+             BGB) aber von {} auf {}. Diesen Sonderfall erklärt das Schreiben nicht, bitte die \
+             Anpassung rechtlich prüfen.",
+            signed_percent(percent),
+            euro(old.base),
+            euro(calculated)
+        ));
+        return (None, String::new());
+    }
     check.fact(
         "Index",
         format!(
-            "{} ({}) → {} ({}), {signed_percent} %",
+            "{} ({}) → {} ({}), {}",
             crate::format::decimal(old_index),
             old_month.short_month(),
             crate::format::decimal(new_index),
             new_month.short_month(),
+            signed_percent(percent)
         ),
     );
+    let years = limited.as_ref().map_or(&[][..], |change| &change.years);
+    if let Some(change) = &limited {
+        for year in years {
+            check.fact(
+                &format!(
+                    "Index {} – {}",
+                    year.from.short_month(),
+                    year.until.short_month()
+                ),
+                if year.limited {
+                    format!(
+                        "{}, davon zählt {}",
+                        signed_percent(year.change),
+                        signed_percent(year.counted)
+                    )
+                } else {
+                    signed_percent(year.change)
+                },
+            );
+        }
+        check.fact(
+            "Davon zählt für die Miete (§ 557b Abs. 4 BGB)",
+            signed_percent(change.percent()),
+        );
+    }
     check.fact("Kaltmiete nach Index", euro(calculated));
     // Die neue Kaltmiete folgt genau dem Index, siehe index_preview
     let new = Some(calculated);
@@ -1579,15 +1703,38 @@ fn index(
         "neu_monat": new_month.iso(),
         "prozent": percent.abs(),
         "gesunken": falling,
+        "begrenzt": limited.is_some(),
+        "zaehlt": limited.as_ref().map_or(percent, LimitedIndex::percent).abs(),
+        "jahre": years
+            .iter()
+            .map(|year| {
+                json!({
+                    "von": year.from.iso(),
+                    "bis": year.until.iso(),
+                    "monate": year.months,
+                    "alt": year.old,
+                    "neu": year.new,
+                    "gesunken": year.new < year.old,
+                    "prozent": year.change.abs(),
+                    "zaehlt": year.counted.abs(),
+                    "begrenzt": year.limited,
+                })
+            })
+            .collect::<Vec<_>>(),
         "berechnet": calculated,
         "weniger": new.is_some_and(|new| new < calculated),
     });
     let note = format!(
-        "Indexmiete: VPI {} {} → {} {} ({signed_percent} %), Schreiben vom {date}",
+        "Indexmiete: VPI {} {} → {} {} ({}{}), Schreiben vom {date}",
         old_month.short_month(),
         crate::format::decimal(old_index),
         new_month.short_month(),
         crate::format::decimal(new_index),
+        signed_percent(percent),
+        limited
+            .as_ref()
+            .map(|change| format!(", davon zählt {}", signed_percent(change.percent())))
+            .unwrap_or_default(),
     );
     (new, note)
 }
@@ -1705,6 +1852,15 @@ fn comparable(
             20
         }
     };
+    match (contract.reduced_cap, cap) {
+        (Some(true), 20) => check.warn(
+            "Beim Objekt ist eine gesenkte Kappungsgrenze von 15 % eingetragen, gerechnet ist mit 20 %.",
+        ),
+        (Some(false), 15) => check.warn(
+            "Beim Objekt ist die Kappungsgrenze von 20 % eingetragen, gerechnet ist mit 15 %.",
+        ),
+        _ => {}
+    }
 
     match (history.kind_at(effective), history.terms.is_empty()) {
         ("standard", _) => {}
@@ -2679,15 +2835,21 @@ fn modernization(
     (Some(old.base + increase), format!("{label}: {first}"))
 }
 
-/// Das Schreiben muss das vereinfachte Verfahren nennen (§ 559c Abs. 3 Satz 2 BGB) und eine
-/// Erhöhung nach § 559e erläutern (§ 559b Abs. 1 BGB). Eine eigene Vorlage aus der Zeit davor
-/// tut das nicht: Meldung dazu, sonst None.
-pub fn missing_procedure(template: &str, context: &Value, tex: &str) -> Option<String> {
+/// Das Schreiben muss das vereinfachte Verfahren nennen (§ 559c Abs. 3 Satz 2 BGB), eine
+/// Erhöhung nach § 559e erläutern (§ 559b Abs. 1 BGB) und bei einer begrenzten Indexmiete die
+/// Rechnung zeigen. Eine eigene Vorlage aus der Zeit davor tut das nicht: Meldung dazu, sonst
+/// None.
+pub fn missing_explanation(template: &str, context: &Value, tex: &str) -> Option<String> {
     let details = &context["modernisierung"];
+    let limit_explained = ["Abs.~4", "Abs. 4", "557b(4)"]
+        .iter()
+        .any(|text| tex.contains(text));
     let missing = if details["vereinfacht"] == true && !tex.contains("559c") {
         "das vereinfachte Verfahren (§ 559c BGB)"
     } else if details["heizung"] == "foerderung" && !tex.contains("559e") {
         "die Erhöhung nach § 559e BGB"
+    } else if context["index"]["begrenzt"] == true && !limit_explained {
+        "die Begrenzung der Indexmiete (§ 557b Abs. 4 BGB)"
     } else {
         return None;
     };
@@ -2940,6 +3102,7 @@ pub mod sample {
             comparables: Vec::new(),
             modernizations: Vec::new(),
             reform: None,
+            reduced_cap: None,
             letter_id: None,
             history: History {
                 start: d("2022-01-01"),
@@ -2974,6 +3137,42 @@ pub mod sample {
 
     /// Beispiele, mit denen eine Vorlage geprüft wird: je Art eins, bei der Modernisierung eins
     /// je Verfahren
+    /// Mietverhältnis, bei dem Mietrecht II die Indexmiete begrenzt: im zweiten Jahr 5 %
+    pub fn limited_contract() -> Contract {
+        let values = [
+            ("2023-03", 11_740),
+            ("2024-03", 11_860),
+            ("2025-03", 12_453),
+            ("2026-03", 12_300),
+            ("2026-11", 12_360),
+        ];
+        Contract {
+            reform: Date::parse("2026-12-18"),
+            reduced_cap: Some(true),
+            vpi: Some(Vpi {
+                base_year: 2020,
+                values: values
+                    .iter()
+                    .filter_map(|(month, value)| Some((Date::parse_month(month)?, *value)))
+                    .collect(),
+                rebased_from: None,
+            }),
+            ..contract()
+        }
+    }
+
+    /// Jede Art mit allen Abschnitten, die ihre Vorlage haben kann
+    pub fn cases(kind: Kind) -> Vec<(Input, Contract)> {
+        let mut cases: Vec<_> = inputs(kind)
+            .into_iter()
+            .map(|input| (input, contract()))
+            .collect();
+        if kind == Kind::Index {
+            cases.push((input(kind), limited_contract()));
+        }
+        cases
+    }
+
     pub fn inputs(kind: Kind) -> Vec<Input> {
         let mut inputs = vec![input(kind)];
         if kind == Kind::Modernization {
@@ -3461,7 +3660,8 @@ mod tests {
         let contract = sample::contract();
         let simplified = run_costs(&contract, simplify).draft.unwrap().context;
         let plain = run_costs(&contract, |_| {}).draft.unwrap().context;
-        let check = |context, tex| missing_procedure("modernisierung.tex", context, tex).is_some();
+        let check =
+            |context, tex| missing_explanation("modernisierung.tex", context, tex).is_some();
         assert!(check(&simplified, "§~559 BGB"));
         assert!(!check(&simplified, "§~559c BGB"));
         assert!(!check(&plain, "§~559 BGB"));
@@ -3564,6 +3764,141 @@ mod tests {
         assert_eq!(draft.context["index"]["gesunken"], true);
         let outcome = run(Kind::Index, |input| input.index_neu = "117,4".into());
         assert!(outcome.errors[0].contains("unverändert"));
+    }
+
+    #[test]
+    fn index_above_three_percent_counts_half_since_the_reform() {
+        let input = sample::input(Kind::Index);
+        let run = |change: &dyn Fn(&mut Contract)| {
+            let mut contract = sample::limited_contract();
+            change(&mut contract);
+            let outcome = evaluate(Kind::Index, &input, &contract, &sample::sender());
+            (outcome, index_preview(&input, &contract))
+        };
+        // Nur im zweiten Jahr über 3 %: 5 % zählen als 4 %.
+        // 680 × 118,6 / 117,4 × 1,04 × 123,6 / 124,53 = 709,09
+        let (outcome, preview) = run(&|_| {});
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let draft = outcome.draft.unwrap();
+        assert_eq!(draft.new_base, 70_909);
+        assert_eq!(preview.new_base, "709,09\u{a0}€");
+        assert_eq!(
+            (preview.percent, preview.counted),
+            ("+5,28 %".into(), "+4,28 %".into())
+        );
+        let index = &draft.context["index"];
+        assert_eq!(
+            (&index["begrenzt"], &index["zaehlt"]),
+            (&json!(true), &json!(428))
+        );
+        let years: Vec<_> = index["jahre"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|year| (year["monate"].as_i64().unwrap(), year["begrenzt"] == true))
+            .collect();
+        assert_eq!(years, [(12, false), (12, true), (12, false), (8, false)]);
+        assert!(
+            draft.note.contains("+5,28 %, davon zählt +4,28 %"),
+            "{}",
+            draft.note
+        );
+
+        // Wie bisher: noch nicht in Kraft, Zugang (19.12.2026) davor, anderes Gebiet, Gewerbe
+        let unlimited: [&dyn Fn(&mut Contract); 4] = [
+            &|contract| contract.reform = None,
+            &|contract| contract.reform = Date::parse("2026-12-20"),
+            &|contract| contract.reduced_cap = Some(false),
+            &|contract| contract.unit_kind = "commercial".into(),
+        ];
+        for change in unlimited {
+            let (outcome, preview) = run(change);
+            assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+            assert_eq!(outcome.draft.unwrap().new_base, 71_591);
+            assert_eq!((preview.counted, preview.missing), Default::default());
+        }
+
+        // Ohne Angabe beim Objekt oder ohne die Werte dazwischen entsteht kein Schreiben
+        type Change = fn(&mut Contract);
+        let unknown: [(Change, &str); 2] = [
+            (
+                |contract| contract.reduced_cap = None,
+                "Gesenkte Kappungsgrenze",
+            ),
+            (
+                |contract| {
+                    let vpi = contract.vpi.as_mut().unwrap();
+                    vpi.values.retain(|(month, _)| month.year != 2025);
+                },
+                "fehlt der amtliche Wert von 03/2025",
+            ),
+        ];
+        for (change, message) in unknown {
+            let (outcome, preview) = run(&change);
+            assert!(outcome.errors[0].contains(message), "{:?}", outcome.errors);
+            assert!(outcome.draft.is_none());
+            assert!(preview.missing.contains(message));
+            assert_eq!(preview.new_base, "");
+        }
+        // Zählt jedes Jahr ganz, ist die Angabe unnötig
+        let (outcome, _) = run(&|contract| {
+            contract.reduced_cap = None;
+            contract.vpi.as_mut().unwrap().values[2].1 = 12_100;
+        });
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert_eq!(outcome.draft.unwrap().new_base, 71_591);
+    }
+
+    #[test]
+    fn index_letter_shows_the_limit() {
+        let templates =
+            common::tex::Templates::new("/nicht/vorhanden".into(), &crate::tex::TEMPLATES);
+        for (language, reason, years) in [
+            ("de", "Abs.~4", "März 2024 bis März 2025"),
+            ("en", "557b(4)", "March 2024 to March 2025"),
+        ] {
+            for (mut input, contract) in sample::cases(Kind::Index) {
+                input.sprache = language.into();
+                let limited = contract.reduced_cap == Some(true);
+                let outcome = evaluate(Kind::Index, &input, &contract, &sample::sender());
+                let context = outcome.draft.unwrap().context;
+                let template = Kind::Index.template_in(language);
+                let tex = templates.render(&template, &context, None).unwrap();
+                assert_eq!(tex.contains(reason), limited, "{tex}");
+                assert_eq!(tex.contains(years), limited, "{tex}");
+                if let Ok(dir) = std::env::var("TEX_OUT") {
+                    std::fs::write(format!("{dir}/begrenzt_{limited}_{template}"), &tex).unwrap();
+                }
+                // Eine alte eigene Vorlage erklärt die Rechnung nicht
+                let old = missing_explanation(&template, &context, "§~557b Abs.~3 BGB");
+                assert_eq!(old.is_some(), limited);
+                assert_eq!(missing_explanation(&template, &context, &tex), None);
+            }
+        }
+    }
+
+    #[test]
+    fn cap_follows_the_property() {
+        let mut contract = sample::contract();
+        let last = Input {
+            kappung: "15".into(),
+            ..Input::default()
+        };
+        let cap = |contract: &Contract, last| {
+            Input::prefill(
+                Kind::Comparable,
+                contract,
+                last,
+                last.map(|last| (Kind::Comparable, last)),
+            )
+            .kappung
+        };
+        assert_eq!(cap(&contract, None), "20");
+        assert_eq!(cap(&contract, Some(&last)), "15");
+        contract.reduced_cap = Some(false);
+        assert_eq!(cap(&contract, Some(&last)), "20");
+        contract.reduced_cap = Some(true);
+        assert_eq!(cap(&contract, None), "15");
     }
 
     #[test]
@@ -4726,7 +5061,7 @@ mod tests {
                     let tex = templates
                         .render(&template, &context, None)
                         .unwrap_or_else(|error| panic!("{template}: {error}"));
-                    assert_eq!(missing_procedure(&template, &context, &tex), None);
+                    assert_eq!(missing_explanation(&template, &context, &tex), None);
                     if let Ok(dir) = std::env::var("TEX_OUT") {
                         std::fs::write(format!("{dir}/verfahren{index}_{template}"), &tex).unwrap();
                     }

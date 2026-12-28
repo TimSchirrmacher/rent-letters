@@ -51,6 +51,9 @@ pub struct Contract {
     pub modernizations: Vec<Earlier>,
     /// Seit wann Mietrecht II gilt, None: noch nicht in Kraft
     pub reform: Option<Date>,
+    /// Das Objekt liegt in einem Gebiet mit gesenkter Kappungsgrenze (Verordnung nach § 558
+    /// Abs. 3 BGB), None: in den Stammdaten nicht angegeben
+    pub reduced_cap: Option<bool>,
     /// Schreiben, das gerade bearbeitet wird. Es zählt nicht als frühere Erhöhung.
     pub letter_id: Option<i32>,
 }
@@ -441,7 +444,8 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     to_char(current_date, 'YYYY-MM-DD'), u.id,
                     coalesce(to_jsonb(k) ->> 'lease_date', ''),
                     coalesce(to_jsonb(k) ->> 'adjustment_clause', ''),
-                    coalesce(to_jsonb(k) ->> 'language', 'de')
+                    coalesce(to_jsonb(k) ->> 'language', 'de'),
+                    (to_jsonb(p) ->> 'reduced_cap')::boolean
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -511,6 +515,8 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
         modernizations: modernizations(db, id).await?,
         reform: reform(db).await?,
+        // Ebenso vor der Migration 0008 von properties
+        reduced_cap: row.get(17),
         letter_id: None,
         addressees: match unit_id {
             Some(unit) => addressees(db, unit, row.get(1)).await?,

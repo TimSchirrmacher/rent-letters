@@ -12,9 +12,12 @@
 VPI (<< index.basis >>~=~100) im << index.alt_monat|monat >> & << index.alt|zahl >> \\
 VPI (<< index.basis >>~=~100) im << index.neu_monat|monat >> & << index.neu|zahl >> \\
 Veränderung & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.prozent|prozent >> \\
+<% if index.begrenzt %>
+Davon zählt für die Miete (Rechnung unten) & <% if index.gesunken %>$-$<% else %>+<% endif %>\,<< index.zaehlt|prozent >> \\
+<% endif %>
 \midrule
 Nettokaltmiete bisher & << miete.alt|euro >> \\
-Nettokaltmiete nach Index: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >> & << index.berechnet|euro >> \\
+Nettokaltmiete nach Index<% if not index.begrenzt %>: << miete.alt|betrag >> $\times$ << index.neu|zahl >> / << index.alt|zahl >><% endif %> & << index.berechnet|euro >> \\
 <% if index.weniger %>
 Nettokaltmiete neu (weniger als möglich) & << miete.neu|euro >> \\
 <% endif %>
@@ -24,6 +27,22 @@ Nettokaltmiete neu (weniger als möglich) & << miete.neu|euro >> \\
 \end{tabular}
 \end{center}
 
+<% if index.begrenzt %>
+Die Wohnung liegt in einem Gebiet mit gesenkter Kappungsgrenze (§~558 Abs.~3 BGB). Deshalb zählt eine Änderung des Index von mehr als 3~\% in einem Jahr nur zur Hälfte, soweit sie darüber liegt (§~557b Abs.~4 BGB). Für ein angefangenes Jahr gilt die Grenze anteilig nach vollen Monaten. Gerechnet wird je Jahr ab dem Monat des bisherigen Indexwerts, die Änderungen der einzelnen Jahre werden miteinander multipliziert:
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Zeitraum & VPI & Veränderung & davon zählt \\
+\midrule
+<% for jahr in index.jahre %>
+<< jahr.von|monat >> bis << jahr.bis|monat >> & << jahr.alt|zahl >> $\to$ << jahr.neu|zahl >> & <% if jahr.gesunken %>$-$<% else %>+<% endif %>\,<< jahr.prozent|prozent >> & <% if jahr.gesunken %>$-$<% else %>+<% endif %>\,<< jahr.zaehlt|prozent >> \\
+<% endfor %>
+\bottomrule
+\end{tabular}
+\end{center}
+
+<% endif %>
 Die geänderte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen, frühestens ist das der Beginn des übernächsten Monats nach Zugang dieser Erklärung (§~557b Abs.~3 BGB). Ihre monatliche Miete beträgt dann:
 
 \begin{center}

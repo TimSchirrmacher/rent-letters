@@ -444,6 +444,33 @@ async fn adjusts_an_index_rent() {
 }
 
 #[tokio::test]
+async fn limits_an_index_rent_since_the_reform() {
+    let s = open(TestDb::with_sample_data()).await;
+    // Im ersten der 15 Monate seit der letzten Anpassung um 5 %, danach unverändert
+    s.db.run(&format!(
+        "UPDATE indices.vpi SET value = 100 WHERE month = '{}';
+         UPDATE indices.vpi SET value = 105 WHERE month > '{}';
+         UPDATE rent_letters.settings SET tenancy_reform = current_date",
+        s.db.month(-17).iso(),
+        s.db.month(-17).iso()
+    ));
+    let page = s
+        .press(&s.form(2, "index").await, "Schreiben erzeugen")
+        .await;
+    assert!(
+        page.errors().contains("„Gesenkte Kappungsgrenze“"),
+        "{}",
+        page.errors()
+    );
+    s.db.run("UPDATE properties.properties SET reduced_cap = true");
+    let form = s.form(2, "index").await;
+    let page = s.press(&form, "Prüfen").await;
+    page.shows("+5 %, davon zählt +4 %");
+    // 781,50 € × 1,04
+    s.write(&form).await.shows("781,50 € → 812,76 €");
+}
+
+#[tokio::test]
 async fn passes_on_a_falling_index() {
     let s = open(TestDb::with_sample_data()).await;
     s.db.run(
@@ -1403,9 +1430,9 @@ fn every_template_becomes_a_pdf() {
     let mut letters = Vec::new();
     for kind in form::Kind::ALL {
         for language in ["de", "en"] {
-            for mut input in form::sample::inputs(kind) {
+            for (mut input, contract) in form::sample::cases(kind) {
                 input.sprache = language.into();
-                let (contract, sender) = (form::sample::contract(), form::sample::sender());
+                let sender = form::sample::sender();
                 let outcome = form::evaluate(kind, &input, &contract, &sender);
                 let draft = outcome.draft.expect("gültige Beispieldaten");
                 let name = kind.template_in(language);
