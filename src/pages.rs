@@ -210,11 +210,6 @@ pub(crate) struct Letter {
 }
 
 impl Letter {
-    /// Beim Mieter oder auf dem Weg dorthin
-    fn is_sent(&self) -> bool {
-        self.posted_on.is_some() || !self.mailed_on.is_empty()
-    }
-
     /// Die neue Miete kann noch kommen, steht aber nicht in der Eingangskontrolle
     fn is_pending(&self) -> bool {
         self.kind.records() && !self.recorded && self.dropped_on.is_none()
@@ -1384,7 +1379,7 @@ async fn mail_status_of(db: &impl GenericClient, letter: &Letter) -> Result<Mail
         .unwrap_or_default();
     let sent_text = if mail.is_sent() {
         mail.sent_text()
-    } else if !letter.mailed_on.is_empty() {
+    } else if mail.history.is_empty() && !letter.mailed_on.is_empty() {
         // Ohne Rolle mail_client der zuletzt abgeglichene Stand
         format!(
             "per Mail verschickt am {} an {}",
@@ -1393,7 +1388,8 @@ async fn mail_status_of(db: &impl GenericClient, letter: &Letter) -> Result<Mail
     } else {
         String::new()
     };
-    let sent = !sent_text.is_empty() || letter.is_sent();
+    // Kam eine Mail zurück, hat es noch nicht jeder Mieter
+    let sent = letter.posted_on.is_some() || !sent_text.is_empty() && !mail.is_returned();
     let offer = if sent
         && letter.is_pending()
         && matches!(letter.kind, Kind::Index | Kind::Modernization)

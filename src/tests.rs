@@ -1045,6 +1045,24 @@ async fn sends_a_letter_by_mail() {
         .ok()
         .shows(&format!("per Mail {today}"));
 
+    // Sie kommt zurück: wieder nicht verschickt, bis sie an die richtige Adresse geht
+    s.db.run("UPDATE mail.messages SET status = 'failed', error = 'Unzustellbar: 550 weg'");
+    let part = s.browser.part("/objekte/schreiben/1/versand").await.ok();
+    part.shows("Mail an erika@example.org vom")
+        .shows("kam zurück. Unzustellbar: 550 weg")
+        .hides(&sent);
+    let returned = "SELECT mailed_at IS NULL AND mailed_to = '' AND mail_returned_at IS NOT NULL
+                    FROM rent_letters.letters WHERE id = 1";
+    assert!(s.db.get::<bool>(returned));
+    s.db.run(
+        "INSERT INTO mail.messages (service, reference, to_address, subject, body, status, sent_at)
+         VALUES ('rent_letters', 'letter:1', 'neu@example.org', 'x', 'x', 'sent', now())",
+    );
+    let part = s.browser.part("/objekte/schreiben/1/versand").await.ok();
+    let sent = format!("per Mail verschickt am {today} an neu@example.org");
+    part.shows(&sent).hides("kam zurück");
+    assert!(!s.db.get::<bool>(returned));
+
     // Ohne die Rolle zeigt die Seite den letzten Stand
     s.db.lock("mail");
     let page = s.browser.get("/objekte/schreiben/1").await.ok();

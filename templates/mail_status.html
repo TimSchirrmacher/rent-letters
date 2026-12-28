@@ -7,5 +7,5 @@
   <span class="hint">Ohne die neue Sollmiete rechnet die Eingangskontrolle weiter mit der bisherigen Miete. Bis dahin erinnert eine Aufgabe daran.</span>
 </form>{% endif %}
 {% for m in status.mail.pending %}<div class="notice"><span class="chip off">wartet</span> Mail an {{ m.to }} liegt seit {{ m.created }} im Postausgang{% if m.attempts > 0 %}. Versuch {{ m.attempts }} fehlgeschlagen: {{ m.error }} – neuer Versuch folgt{% endif %}.</div>{% endfor %}
-{% for m in status.mail.failed %}<div class="errors"><div><span class="chip failed">fehlgeschlagen</span> Mail an {{ m.to }} vom {{ m.created }} wurde nicht verschickt: {{ m.error }}</div></div>{% endfor %}
+{% for m in status.mail.failed %}<div class="errors"><div>{% if m.is_returned() %}<span class="chip failed">unzustellbar</span> Mail an {{ m.to }} vom {{ m.sent_at }} kam zurück. {{ m.error }}{% else %}<span class="chip failed">fehlgeschlagen</span> Mail an {{ m.to }} vom {{ m.created }} wurde nicht verschickt: {{ m.error }}{% endif %}</div></div>{% endfor %}
 </div>
