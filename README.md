@@ -151,6 +151,13 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.26.0 (2026-12-28)
+
+- Behoben: Ein nicht hinterlegtes Indexschreiben verhinderte alle weiteren, eins zur Vergleichsmiete ebenso die Aufgabe dazu. Jetzt gilt das nur noch, solange aus dem Schreiben etwas werden kann
+- Nach dem Versand bietet die Seite an, die neue Miete gleich zu hinterlegen; bis dahin erinnert eine Aufgabe daran
+- „Nicht weiterverfolgen“ für abgelehnte oder aufgegebene Schreiben
+- Versand mit der Post oder per Einwurf lässt sich mit Datum vermerken
+
 ### 0.25.6 (2026-12-23)
 
 - Erhöhung bis zur Vergleichsmiete mit bis zu sechs Nachkommastellen in Prozent
