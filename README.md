@@ -153,6 +153,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.27.0 (2026-12-29)
+
+- Indexmiete nach Mietrecht II: In Gebieten mit gesenkter Kappungsgrenze zählt eine Änderung von mehr als 3 % im Jahr nur zur Hälfte, soweit sie darüber liegt; das Schreiben zeigt die Rechnung je Jahr
+- Kappungsgrenze der Vergleichsmiete kommt aus der Angabe beim Objekt
+
 ### 0.26.0 (2026-12-28)
 
 - Behoben: Ein nicht hinterlegtes Indexschreiben verhinderte alle weiteren, eins zur Vergleichsmiete ebenso die Aufgabe dazu. Jetzt gilt das nur noch, solange aus dem Schreiben etwas werden kann
