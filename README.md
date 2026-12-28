@@ -153,6 +153,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.27.1 (2026-12-29)
+
+- Kommt die Mail mit einem Schreiben als unzustellbar zurück, gilt es wieder als nicht verschickt. Die Seite nennt Adresse und Grund
+- Beträge wie „0.125“ oder „1234.567“ gelten nicht mehr als Tausenderpunkt
+
 ### 0.27.0 (2026-12-29)
 
 - Indexmiete nach Mietrecht II: In Gebieten mit gesenkter Kappungsgrenze zählt eine Änderung von mehr als 3 % im Jahr nur zur Hälfte, soweit sie darüber liegt; das Schreiben zeigt die Rechnung je Jahr
