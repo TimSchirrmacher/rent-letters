@@ -1027,6 +1027,142 @@ async fn sends_a_letter_by_mail() {
 }
 
 #[tokio::test]
+async fn offers_to_record_the_new_rent_once_the_letter_is_sent() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.automatic().await;
+    let (path, record) = ("/objekte/schreiben/1", "/objekte/schreiben/1/hinterlegen");
+    let reminders = || -> Vec<String> {
+        s.db.list("SELECT title FROM rent_letters.due WHERE kind = 'record' ORDER BY ref_id")
+    };
+    let page = s.browser.get(path).await.ok();
+    page.hides("Jetzt hinterlegen")
+        .shows("In der Eingangskontrolle hinterlegen");
+    due::refresh_logged(&s.state).await;
+    assert!(reminders().is_empty(), "erst verschicken");
+
+    // Per Mail: Der nachgeladene Stand bietet das Hinterlegen an und nimmt das untere Formular weg
+    s.db.run(
+        "INSERT INTO mail.messages (service, reference, to_address, subject, body, status, sent_at)
+         VALUES ('rent_letters', 'letter:1', 'anna@example.org', 'x', 'x', 'sent', now())",
+    );
+    let part = s.browser.part("/objekte/schreiben/1/versand").await.ok();
+    part.shows("Jetzt hinterlegen");
+    assert!(
+        part.html()
+            .contains(r#"id="hinterlegen" hx-swap-oob="true""#)
+    );
+    due::refresh_logged(&s.state).await;
+    let title = format!(
+        "Neue Miete Anna und Paul Beispiel ab {} hinterlegen",
+        s.db.month(2).short_month()
+    );
+    assert_eq!(reminders(), [title]);
+
+    let form = s.browser.get(path).await.ok().form(record);
+    s.browser.submit(&form).await.redirect();
+    assert_eq!(s.future_rents(2).len(), 1);
+    assert!(reminders().is_empty());
+    s.browser
+        .get(path)
+        .await
+        .ok()
+        .hides("Jetzt hinterlegen")
+        .hides("Nicht weiterverfolgen");
+}
+
+#[tokio::test]
+async fn notes_letters_sent_by_post() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.automatic().await;
+    let posted = "/objekte/schreiben/1/verschickt";
+    let mut form = s
+        .browser
+        .get("/objekte/schreiben/1")
+        .await
+        .ok()
+        .form(posted);
+    assert_eq!(form.get("datum"), s.db.day(0).iso());
+    form.set("datum", &s.db.day(1).iso());
+    let page = s.browser.follow(&s.browser.submit(&form).await).await.ok();
+    page.shows("bitte ein Datum bis heute angeben");
+    form.set("datum", &s.db.day(-1).iso());
+    let page = s.browser.follow(&s.browser.submit(&form).await).await.ok();
+    page.shows(&format!("Verschickt am {} vermerkt.", s.db.day(-1)))
+        .shows("Jetzt hinterlegen");
+    s.browser
+        .get(START)
+        .await
+        .ok()
+        .shows(&format!("verschickt {}", s.db.day(-1)));
+    let undo = page.form(posted);
+    let page = s.browser.follow(&s.browser.submit(&undo).await).await.ok();
+    page.shows("Das Schreiben gilt nicht mehr als verschickt.")
+        .hides("Jetzt hinterlegen");
+}
+
+#[tokio::test]
+async fn an_abandoned_letter_does_not_block_later_ones() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.automatic().await;
+    let give_up = "/objekte/schreiben/1/aufgeben";
+    let due_index = || -> Vec<String> {
+        s.db.list(
+            "SELECT occasion || ' ' || due_date FROM rent_letters.due
+             WHERE ref_id = 2 AND kind = 'index'",
+        )
+    };
+    due::refresh_logged(&s.state).await;
+    assert!(due_index().is_empty());
+
+    // Nicht weiterverfolgt: ein Jahr später wieder, bis dahin auch nichts von der Automatik
+    let form = s
+        .browser
+        .get("/objekte/schreiben/1")
+        .await
+        .ok()
+        .form(give_up);
+    let page = s.browser.follow(&s.browser.submit(&form).await).await.ok();
+    page.shows("Die nächste Anpassung steht ein Jahr später an.")
+        .shows("nicht weiterverfolgt");
+    let occasion = |month: Date| format!("{}/{}", s.db.month(-14).iso_month(), month.iso_month());
+    assert_eq!(
+        due_index(),
+        [format!(
+            "{} {}",
+            occasion(s.db.month(2)),
+            s.db.month(12).last_of_month().iso()
+        )]
+    );
+    assert_eq!(s.automatic().await, "nichts fällig");
+    s.browser.submit(&page.form(give_up)).await.redirect();
+    assert!(due_index().is_empty(), "wieder aufgenommen");
+
+    // Liegen geblieben: Der Monat, ab dem es gelten sollte, ist vorbei
+    s.db.run(&format!(
+        "UPDATE rent_letters.letters SET effective_month = '{}', send_by = '{}'",
+        s.db.month(-1).iso(),
+        s.db.month(-3).iso()
+    ));
+    due::refresh_logged(&s.state).await;
+    assert_eq!(
+        due_index(),
+        [format!(
+            "{} {}",
+            occasion(s.db.month(-1)),
+            s.db.month(0).last_of_month().iso()
+        )]
+    );
+    assert_eq!(
+        s.automatic().await,
+        format!(
+            "erzeugt: Indexanpassung {} Anna und Paul Beispiel (Nr. 2)",
+            s.db.month(2).short_month()
+        )
+    );
+    assert_eq!(s.automatic().await, "nichts fällig");
+}
+
+#[tokio::test]
 async fn suggests_the_last_recipient_and_needs_the_pdf() {
     let s = open(TestDb::with_sample_data()).await;
     s.free_letter(3).await;
@@ -1243,6 +1379,10 @@ async fn every_page_opens() {
     s.write(&s.form(3, "staffel").await).await;
     s.write(&s.form(1, "indexvereinbarung").await).await;
     s.free_letter(4).await;
+    s.db.run(
+        "UPDATE rent_letters.letters SET dropped_at = now() WHERE id = 3;
+         UPDATE rent_letters.letters SET posted_on = current_date WHERE id = 1",
+    );
     let seen = s.browser.crawl("/objekte/schreiben", &[START]).await;
     for path in [
         "/objekte/schreiben/absender",

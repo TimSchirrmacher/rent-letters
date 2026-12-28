@@ -1,7 +1,8 @@
 //! Erzeugt Schreiben selbst, mit Vorlauf vor ihrem Termin: die Erinnerung an die nächste Stufe
 //! einer Staffelmiete und die Anpassung einer Indexmiete zum frühestmöglichen Monat. Läuft beim
 //! Start, danach stündlich und nach dem Speichern der Einstellungen. Ein Schreiben entsteht je
-//! Stufe oder Anpassung nur einmal; gelöschte entstehen beim nächsten Lauf neu.
+//! Stufe oder Anpassung nur einmal; gelöschte entstehen beim nächsten Lauf neu. Wie lange ein
+//! nicht hinterlegtes Indexschreiben das nächste aufhält, steht in pending.rs.
 
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use crate::{
     date::Date,
     form::{Input, Kind},
     pages::{self, Letter},
+    pending::{self, Next, Past},
     web::{AppError, Shared},
 };
 
@@ -106,7 +108,8 @@ async fn run(state: &Shared) -> Result<String, AppError> {
     for item in active {
         let contract = pages::load_contract(&**db, item.id).await?;
         let letters = pages::load_letters(&**db, Some(item.id)).await?;
-        if let Some(next) = next_letter(&contract, &letters, &settings) {
+        let past = pending::load(&**db, Some(item.id)).await?;
+        if let Some(next) = next_letter(&contract, &letters, &past, &settings) {
             due.push((contract, next));
         }
     }
@@ -151,7 +154,12 @@ async fn generate(
 }
 
 /// Das Schreiben, das für das Mietverhältnis jetzt fällig ist und noch fehlt
-fn next_letter(contract: &Contract, letters: &[Letter], settings: &Settings) -> Option<Due> {
+fn next_letter(
+    contract: &Contract,
+    letters: &[Letter],
+    past: &[Past],
+    settings: &Settings,
+) -> Option<Due> {
     let today = contract.today;
     let month = today.first_of_month();
     let last = letters.first().map(|letter| &letter.inputs);
@@ -188,14 +196,15 @@ fn next_letter(contract: &Contract, letters: &[Letter], settings: &Settings) -> 
                 .history
                 .next_possible(today)
                 .filter(|possibility| possibility.kind == "index")?;
-            let effective = possibility.effective;
+            let effective = match pending::next(past, Kind::Index, possibility.since, today) {
+                Next::First => possibility.effective,
+                Next::Waiting => return None,
+                Next::Again { from, .. } => possibility.effective.max(from),
+            };
             // Letzter Tag, an dem die Erklärung für diesen Monat zugehen muss
             let deadline = effective.add_months(-2).last_of_month();
             let lead = i64::from(settings.index_lead_days);
-            let exists = letters
-                .iter()
-                .any(|letter| letter.kind == Kind::Index && letter.effective > possibility.since);
-            if exists || today < deadline.add_days(-lead) {
+            if today < deadline.add_days(-lead) {
                 return None;
             }
             let mut input = Input::prefill(

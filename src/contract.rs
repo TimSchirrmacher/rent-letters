@@ -519,14 +519,23 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
     }))
 }
 
+/// Heute nach der Uhr der Datenbank
+pub async fn today(db: &impl GenericClient) -> Result<Date, AppError> {
+    let row = db
+        .query_one("SELECT to_char(current_date, 'YYYY-MM-DD')", &[])
+        .await?;
+    Date::parse(row.get(0)).ok_or_else(|| anyhow::anyhow!("Datum der Datenbank unlesbar").into())
+}
+
 /// Schreiben eines Mietverhältnisses über Erhöhungen nach Modernisierung
 async fn modernizations(db: &impl GenericClient, contract: i32) -> Result<Vec<Earlier>, AppError> {
     Ok(db
         .query(
             "SELECT id, to_char(letter_date, 'YYYY-MM-DD'), to_char(effective_month, 'YYYY-MM-DD'),
-                    recorded OR mailed_at IS NOT NULL,
+                    recorded OR mailed_at IS NOT NULL OR posted_on IS NOT NULL,
                     round((new_base - old_base) * 100)::bigint, inputs
-             FROM rent_letters.letters WHERE contract_id = $1 AND kind = 'modernization'
+             FROM rent_letters.letters
+             WHERE contract_id = $1 AND kind = 'modernization' AND dropped_at IS NULL
              ORDER BY id",
             &[&contract],
         )

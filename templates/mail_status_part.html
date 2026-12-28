@@ -1,1 +1,2 @@
 {% include "mail_status.html" %}
+{% if !status.offer.is_empty() %}<div id="hinterlegen" hx-swap-oob="true"></div>{% endif %}

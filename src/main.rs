@@ -5,6 +5,7 @@ mod form;
 mod mail;
 mod modernization;
 mod pages;
+mod pending;
 mod rent;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_compositions.sql"),
     include_str!("../migrations/0009_tenancy_reform.sql"),
     include_str!("../migrations/0010_repeat.sql"),
+    include_str!("../migrations/0011_pending.sql"),
 ];
 
 fn main() -> ExitCode {

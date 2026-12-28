@@ -66,6 +66,8 @@ pub fn router() -> Router<Shared> {
             get(edit_form).post(update),
         )
         .route("/objekte/schreiben/{id}/hinterlegen", post(record))
+        .route("/objekte/schreiben/{id}/verschickt", post(mark_posted))
+        .route("/objekte/schreiben/{id}/aufgeben", post(give_up))
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
         .route("/objekte/schreiben/{id}/mail", post(send_mail))
         .route("/objekte/schreiben/{id}/versand", get(mail_status))
@@ -127,6 +129,7 @@ struct LetterRow {
     old: String,
     new: String,
     recorded: bool,
+    dropped: bool,
     /// Staffel-Erinnerung: die Stufe steht schon in der Eingangskontrolle
     reminder: bool,
     automatic: bool,
@@ -138,6 +141,8 @@ struct LetterRow {
     /// Mailversand: Tag und Adressen des letzten Versands, leer = nicht per Mail verschickt
     mailed_on: String,
     mailed_to: String,
+    /// Auf anderem Weg verschickt am
+    posted_on: String,
     /// Mail wartet im Postausgang
     mail_pending: bool,
     /// Mail ist fehlgeschlagen
@@ -169,7 +174,9 @@ const LETTER_COLUMNS: &str = "id, contract_id, kind, tenant, unit, property,
     to_char(created_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'),
     to_char(updated_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI'), automatic,
     to_char(send_by, 'YYYY-MM-DD'),
-    coalesce(to_char(mailed_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY'), ''), mailed_to";
+    coalesce(to_char(mailed_at AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY'), ''), mailed_to,
+    to_char(posted_on, 'YYYY-MM-DD'),
+    to_char(dropped_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD')";
 
 pub(crate) struct Letter {
     pub(crate) id: i32,
@@ -196,6 +203,22 @@ pub(crate) struct Letter {
     /// Zuletzt per Mail verschickt am (TT.MM.JJJJ, leer = nie) an
     pub(crate) mailed_on: String,
     pub(crate) mailed_to: String,
+    /// Auf anderem Weg verschickt am, z. B. mit der Post
+    pub(crate) posted_on: Option<Date>,
+    /// Nicht weiterverfolgt seit
+    pub(crate) dropped_on: Option<Date>,
+}
+
+impl Letter {
+    /// Beim Mieter oder auf dem Weg dorthin
+    fn is_sent(&self) -> bool {
+        self.posted_on.is_some() || !self.mailed_on.is_empty()
+    }
+
+    /// Die neue Miete kann noch kommen, steht aber nicht in der Eingangskontrolle
+    fn is_pending(&self) -> bool {
+        self.kind.records() && !self.recorded && self.dropped_on.is_none()
+    }
 }
 
 fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
@@ -224,6 +247,8 @@ fn letter_from(row: &tokio_postgres::Row) -> Result<Letter, AppError> {
         send_by: row.get::<_, Option<&str>>(18).and_then(Date::parse),
         mailed_on: row.get(19),
         mailed_to: row.get(20),
+        posted_on: row.get::<_, Option<&str>>(21).and_then(Date::parse),
+        dropped_on: row.get::<_, Option<&str>>(22).and_then(Date::parse),
     })
 }
 
@@ -318,6 +343,8 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                 old: euro(letter.old_base),
                 new: euro(letter.new_base),
                 recorded: letter.recorded,
+                dropped: letter.dropped_on.is_some(),
+                posted_on: letter.posted_on.map(|d| d.to_string()).unwrap_or_default(),
                 reminder: letter.kind == Kind::Graduated,
                 free: !letter.kind.has_rent(),
                 subject: letter.inputs.betreff.trim().to_owned(),
@@ -417,6 +444,8 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             "betreff",
             "per_mail_am",
             "per_mail_an",
+            "per_post_am",
+            "nicht_weiterverfolgt_am",
         ],
     );
     for letter in load_letters(&**db, None).await? {
@@ -439,6 +468,8 @@ async fn export(State(state): State<Shared>, Query(query): Query<FormatQuery>) -
             Cell::Text(Some(letter.inputs.betreff.trim().to_owned())),
             Cell::Text(Date::parse(&letter.mailed_on).map(Date::iso)),
             Cell::Text(Some(letter.mailed_to)),
+            Cell::Text(letter.posted_on.map(Date::iso)),
+            Cell::Text(letter.dropped_on.map(Date::iso)),
         ]);
     }
     table.download(&query.format)
@@ -1056,7 +1087,7 @@ pub(crate) async fn produce(
                          effective_month = $7::text::date, old_base = $8::bigint / 100.0,
                          new_base = $9::bigint / 100.0, prepayment = $10::bigint / 100.0,
                          inputs = $11, note = $12, recorded = $13, send_by = $14::text::date,
-                         updated_at = now()
+                         dropped_at = NULL, updated_at = now()
                      FROM rent_letters.letters o WHERE l.id = $1 AND o.id = l.id
                      RETURNING o.file",
                     &[
@@ -1297,6 +1328,12 @@ struct LetterPage {
     prepayment: String,
     total: String,
     recorded: bool,
+    /// Neue Miete noch zu hinterlegen
+    pending: bool,
+    /// Nicht weiterverfolgt seit, sonst leer
+    dropped_on: String,
+    /// Heute, JJJJ-MM-TT: Vorgabe für „Verschickt am“
+    today: String,
     note: String,
     created: String,
     updated: String,
@@ -1321,12 +1358,17 @@ struct LetterPage {
     attachment: String,
 }
 
-/// Stand des Mailversands auf der Seite des Schreibens, lädt sich neu, solange eine Mail wartet
+/// Stand des Versands auf der Seite des Schreibens, lädt sich neu, solange eine Mail wartet
 struct MailStatus {
     id: i32,
     mail: Summary,
     /// „per Mail verschickt am … an …“, leer = nicht verschickt
     sent_text: String,
+    /// „12.01.2027“, leer = nicht auf anderem Weg verschickt
+    posted_on: String,
+    /// Verschickt, und die neue Miete gilt ohne Zustimmung: gleich hier hinterlegen.
+    /// „812,30 € kalt ab 01.03.2027“, sonst leer
+    offer: String,
 }
 
 #[derive(Template)]
@@ -1351,10 +1393,21 @@ async fn mail_status_of(db: &impl GenericClient, letter: &Letter) -> Result<Mail
     } else {
         String::new()
     };
+    let sent = !sent_text.is_empty() || letter.is_sent();
+    let offer = if sent
+        && letter.is_pending()
+        && matches!(letter.kind, Kind::Index | Kind::Modernization)
+    {
+        format!("{} kalt ab {}", euro(letter.new_base), letter.effective)
+    } else {
+        String::new()
+    };
     Ok(MailStatus {
         id: letter.id,
         mail,
         sent_text,
+        posted_on: letter.posted_on.map(|d| d.to_string()).unwrap_or_default(),
+        offer,
     })
 }
 
@@ -1434,6 +1487,8 @@ async fn letter_view(
         }
     };
     let status = mail_status_of(&**db, &letter).await?;
+    let today = contract::today(&**db).await?;
+    let pending = letter.is_pending();
     render(&LetterPage {
         nav: "objekte",
         errors,
@@ -1459,6 +1514,9 @@ async fn letter_view(
         prepayment: euro(letter.prepayment),
         total: euro(letter.new_base + letter.prepayment),
         recorded: letter.recorded,
+        pending,
+        dropped_on: letter.dropped_on.map(|d| d.to_string()).unwrap_or_default(),
+        today: today.iso(),
         note: letter.note,
         created: letter.created,
         updated: letter.updated,
@@ -1646,12 +1704,112 @@ async fn record(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult 
         return Ok(redirect_with(&path, &message));
     }
     tx.execute(
-        "UPDATE rent_letters.letters SET recorded = true WHERE id = $1",
+        "UPDATE rent_letters.letters SET recorded = true, dropped_at = NULL WHERE id = $1",
         &[&id],
     )
     .await?;
     tx.commit().await?;
+    drop(db);
+    changed(&state).await?;
     Ok(redirect_with(&path, &entries.describe()))
+}
+
+/// Nach einer Änderung am Stand eines Schreibens: Anstehendes neu berechnen, tasks anstoßen
+async fn changed(state: &Shared) -> Result<(), AppError> {
+    crate::due::refresh_logged(state).await;
+    state
+        .db()
+        .await?
+        .batch_execute("NOTIFY rent_letters_changed")
+        .await?;
+    Ok(())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PostedForm {
+    /// JJJJ-MM-TT, leer = doch nicht verschickt
+    datum: String,
+}
+
+/// „Verschickt am“: mit der Post oder persönlich übergeben
+async fn mark_posted(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Form(form): Form<PostedForm>,
+) -> PageResult {
+    let path = format!("{BASE}/{id}");
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    let text = form.datum.trim();
+    let date = if text.is_empty() {
+        None
+    } else {
+        let today = contract::today(&**db).await?;
+        match Date::parse(text) {
+            Some(date) if date <= today => Some(date),
+            _ => {
+                return Ok(redirect_with(
+                    &path,
+                    "Verschickt am: bitte ein Datum bis heute angeben.",
+                ));
+            }
+        }
+    };
+    db.execute(
+        "UPDATE rent_letters.letters SET posted_on = $2::text::date WHERE id = $1",
+        &[&id, &date.map(Date::iso)],
+    )
+    .await?;
+    drop(db);
+    changed(&state).await?;
+    let notice = match date {
+        None => "Das Schreiben gilt nicht mehr als verschickt.".into(),
+        Some(date) if letter.is_pending() => {
+            format!("Verschickt am {date} vermerkt. Als Nächstes die neue Miete hinterlegen.")
+        }
+        Some(date) => format!("Verschickt am {date} vermerkt."),
+    };
+    Ok(redirect_with(&path, &notice))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GiveUpForm {
+    /// „nein“ nimmt das Schreiben wieder auf
+    aufgeben: String,
+}
+
+/// „Nicht weiterverfolgen“: abgelehnt oder aufgegeben. Das Schreiben hält spätere nicht mehr auf.
+async fn give_up(
+    State(state): State<Shared>,
+    Path(id): Path<i32>,
+    Form(form): Form<GiveUpForm>,
+) -> PageResult {
+    let path = format!("{BASE}/{id}");
+    let db = state.db().await?;
+    let letter = load_letter(&**db, id).await?;
+    if !letter.kind.records() || letter.recorded {
+        return Ok(Redirect::to(&path).into_response());
+    }
+    let drop_it = form.aufgeben != "nein";
+    db.execute(
+        "UPDATE rent_letters.letters SET dropped_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        &[&id, &drop_it],
+    )
+    .await?;
+    drop(db);
+    changed(&state).await?;
+    Ok(redirect_with(
+        &path,
+        match (drop_it, letter.kind) {
+            (true, Kind::Index | Kind::Comparable) => {
+                "Wird nicht weiterverfolgt. Die nächste Anpassung steht ein Jahr später an."
+            }
+            (true, _) => "Wird nicht weiterverfolgt.",
+            (false, _) => "Wieder aufgenommen.",
+        },
+    ))
 }
 
 #[derive(Deserialize, Default)]

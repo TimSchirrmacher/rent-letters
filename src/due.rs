@@ -6,27 +6,36 @@
 //! Steht in rent_letters.due, eine Zeile je Mietverhältnis, Art und Anlass. Der Anlass bleibt
 //! gleich, bis die Miete sich ändert (Monat der Stufe, bei Index- und Vergleichsmiete der Monat,
 //! seit dem die Kaltmiete unverändert ist), damit tasks eine erledigte Aufgabe nicht neu anlegt.
-//! Ist das passende Schreiben erzeugt, fällt die Zeile weg. Die Prüfung der Vergleichsmiete legt
-//! tasks ein Jahr nach dem Abhaken wieder vor (repeat_months). Neu berechnet beim Start, alle zehn
-//! Minuten und nach dem Erzeugen oder Löschen eines Schreibens.
+//! Ist das passende Schreiben erzeugt, fällt die Zeile weg. Wird daraus nichts, kommt sie mit
+//! einem neuen Anlass wieder (pending.rs). Die Prüfung der Vergleichsmiete legt tasks ein Jahr
+//! nach dem Abhaken wieder vor (repeat_months).
+//!
+//! Dazu die Erinnerung, die neue Miete eines Schreibens zu hinterlegen (Art `record`, eine Zeile
+//! je Schreiben). Sie steht, bis die Miete hinterlegt oder das Schreiben aufgegeben ist, und
+//! kommt nach dem Abhaken jeden Monat wieder.
+//!
+//! Neu berechnet beim Start, alle zehn Minuten und nach jeder Änderung an einem Schreiben.
 
 use std::time::Duration;
-
-use serde_json::json;
-use tokio_postgres::GenericClient;
 
 use crate::{
     auto::{self, Settings},
     contract::{self, Active},
     date::Date,
     form::Kind,
+    format::euro,
     legal::{self, History},
+    pending::{self, Next, Past},
     web::{AppError, Shared},
 };
+use serde_json::json;
 
 /// Ist eine Erhöhung bis zur Vergleichsmiete geprüft, aber nicht verlangt, steht die nächste
 /// Prüfung nach einem Jahr an.
 const REVIEW_MONTHS: i32 = 12;
+
+/// Art der Erinnerung ans Hinterlegen in rent_letters.due
+const RECORD: &str = "record";
 
 /// Was bei einem Mietverhältnis als Nächstes ansteht
 #[derive(Debug, PartialEq, Eq)]
@@ -44,15 +53,30 @@ pub struct Due {
     pub effective: Date,
     /// Zusatz wie „nach der Staffel“
     pub note: String,
+    /// Monat eines früheren Schreibens zur selben Miete, aus dem nichts geworden ist
+    pub failed: Option<Date>,
 }
 
-/// Das Nächste, was bei einem Mietverhältnis ansteht. `letters`: Art und Wirkungsmonat der
-/// Schreiben zu diesem Mietverhältnis. `residential`: Wohnung, nur dort gilt § 558 BGB.
+impl Due {
+    /// Anlass in rent_letters.due: „2025-08“, nach einem erfolglosen Schreiben zum Februar 2027
+    /// „2025-08/2027-02“. Das ist für tasks ein neuer Anlass, denn die Aufgabe zum ersten
+    /// Schreiben ist erledigt.
+    fn key(&self) -> String {
+        let occasion = self.occasion.iso_month();
+        match self.failed {
+            Some(month) => format!("{occasion}/{}", month.iso_month()),
+            None => occasion,
+        }
+    }
+}
+
+/// Das Nächste, was bei einem Mietverhältnis ansteht. `letters`: Schreiben zu diesem
+/// Mietverhältnis. `residential`: Wohnung, nur dort gilt § 558 BGB.
 pub fn next_due(
     history: &History,
     today: Date,
     residential: bool,
-    letters: &[(Kind, Date)],
+    letters: &[Past],
 ) -> Option<Due> {
     let month = today.first_of_month().max(history.start);
     if history.kind_at(month) == "graduated" {
@@ -64,7 +88,7 @@ pub fn next_due(
             let step = step.from;
             let written = letters
                 .iter()
-                .any(|(kind, effective)| *kind == Kind::Graduated && *effective == step);
+                .any(|letter| letter.kind == Kind::Graduated && letter.effective == step);
             return (!written).then(|| Due {
                 kind: Kind::Graduated,
                 occasion: step,
@@ -72,16 +96,23 @@ pub fn next_due(
                 from: step.add_months(-1),
                 effective: step,
                 note: String::new(),
+                failed: None,
             });
         }
     }
     let possibility = history.next_possible(today)?;
-    let written = |wanted: Kind| {
-        letters
-            .iter()
-            .any(|(kind, effective)| *kind == wanted && *effective > possibility.since)
+    let indexed = possibility.kind == "index";
+    let kind = if indexed {
+        Kind::Index
+    } else {
+        Kind::Comparable
     };
-    if possibility.kind == "index" {
+    let (failed, earliest) = match pending::next(letters, kind, possibility.since, today) {
+        Next::First => (None, possibility.since),
+        Next::Waiting => return None,
+        Next::Again { last, from } => (Some(last), from),
+    };
+    if indexed {
         // Frühestmögliche Anpassung ein Jahr nach der letzten Änderung, bei einer erst später
         // beginnenden Indexmiete ab deren Beginn. Anders als `possibility.effective` nicht vom
         // heutigen Tag abhängig, damit der Termin stehen bleibt, auch wenn er verstrichen ist.
@@ -90,38 +121,51 @@ pub fn next_due(
             .iter()
             .find(|term| term.from > today.first_of_month())
             .map_or(possibility.since, |term| term.from);
-        let effective = possibility.since.add_months(12).max(start);
+        let effective = possibility.since.add_months(12).max(start).max(earliest);
         let from = effective.add_months(-2);
-        return (!written(Kind::Index)).then(|| Due {
-            kind: Kind::Index,
+        return Some(Due {
+            kind,
             occasion: possibility.since,
             due: from.last_of_month(),
             from,
             effective,
             note: possibility.note,
+            failed,
         });
     }
-    if !residential || written(Kind::Comparable) {
+    if !residential {
         return None;
     }
+    let send = possibility.send.max(earliest.add_months(-3));
     Some(Due {
-        kind: Kind::Comparable,
+        kind,
         occasion: possibility.since,
-        due: possibility.send,
-        from: possibility.send,
-        effective: legal::comparable_effective(possibility.send)
-            .max(possibility.since.add_months(15)),
+        due: send,
+        from: send,
+        effective: legal::comparable_effective(send).max(possibility.since.add_months(15)),
         note: possibility.note,
+        failed,
     })
+}
+
+/// Einheit und Objekt als erster Satz der Notiz
+fn place_sentence(place: &str) -> String {
+    if place.is_empty() {
+        String::new()
+    } else {
+        format!("{place}. ")
+    }
 }
 
 /// Titel und Notiz der Aufgabe
 pub fn describe(due: &Due, tenant: &str, place: &str, settings: &Settings) -> (String, String) {
-    let place = if place.is_empty() {
-        String::new()
-    } else {
-        format!("{place}. ")
-    };
+    let place = place_sentence(place);
+    let failed = due.failed.map_or(String::new(), |month| {
+        format!(
+            " Das Schreiben zum {} ist nicht hinterlegt.",
+            month.short_month()
+        )
+    });
     match due.kind {
         Kind::Graduated => {
             let mut note = format!(
@@ -154,6 +198,7 @@ pub fn describe(due: &Due, tenant: &str, place: &str, settings: &Settings) -> (S
                 due.from,
                 due.due
             );
+            note.push_str(&failed);
             if settings.indexed {
                 let lead = i64::from(settings.index_lead_days);
                 note.push_str(&format!(
@@ -173,13 +218,48 @@ pub fn describe(due: &Due, tenant: &str, place: &str, settings: &Settings) -> (S
                 format!("Vergleichsmiete {tenant} prüfen"),
                 format!(
                     "{place}Kaltmiete unverändert seit {}{after}. Erhöhungsverlangen ab {} \
-                     möglich, wirksam frühestens ab {} (dritter Monat nach Zugang).",
+                     möglich, wirksam frühestens ab {} (dritter Monat nach Zugang).{failed}",
                     due.occasion.short_month(),
                     due.from,
                     due.effective.short_month()
                 ),
             )
         }
+    }
+}
+
+/// Titel und Notiz der Erinnerung, die Miete eines Schreibens zu hinterlegen
+fn describe_record(letter: &Past, tenant: &str, place: &str) -> (String, String) {
+    let place = place_sentence(place);
+    let month = letter.effective.short_month();
+    let rent = euro(letter.new_base);
+    let unsent = if letter.sent {
+        ""
+    } else {
+        " Als verschickt ist das Schreiben nicht vermerkt."
+    };
+    let give_up = "Wird nichts daraus: auf der Seite des Schreibens „Nicht weiterverfolgen“.";
+    match letter.kind {
+        Kind::Comparable => (
+            format!("Zustimmung {tenant} zur Mieterhöhung ab {month}"),
+            format!(
+                "{place}Mit der Zustimmung {rent} kalt ab {month} hinterlegen. Die Frist dafür \
+                 endet am {}, danach bleiben drei Monate für eine Klage (§ 558b Abs. 2 BGB). \
+                 {give_up}{unsent}",
+                letter.effective.add_days(-1)
+            ),
+        ),
+        kind if kind.is_agreement() => (
+            format!("Unterschriebene Vereinbarung {tenant} hinterlegen"),
+            format!("{place}{} ab {month}. {give_up}{unsent}", kind.label()),
+        ),
+        _ => (
+            format!("Neue Miete {tenant} ab {month} hinterlegen"),
+            format!(
+                "{place}{rent} kalt ab {month} steht noch nicht in der Eingangskontrolle, sie \
+                 rechnet weiter mit der bisherigen Miete. {give_up}{unsent}"
+            ),
+        ),
     }
 }
 
@@ -207,26 +287,11 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
         return Ok(());
     };
     let settings = auto::settings(&**db).await?;
-    let today = today(&**db).await?;
-    let letters: Vec<(i32, Kind, Date)> = db
-        .query(
-            "SELECT contract_id, kind, to_char(effective_month, 'YYYY-MM-DD')
-             FROM rent_letters.letters",
-            &[],
-        )
-        .await?
-        .iter()
-        .filter_map(|row| {
-            Some((
-                row.get(0),
-                Kind::from_code(row.get(1))?,
-                Date::parse(row.get(2))?,
-            ))
-        })
-        .collect();
+    let today = contract::today(&**db).await?;
+    let letters = pending::load(&**db, None).await?;
     let rows: Vec<Row> = active
         .iter()
-        .filter_map(|item| row(item, &letters, today, &settings))
+        .flat_map(|item| rows(item, &letters, today, &settings))
         .collect();
     let tx = db.transaction().await?;
     let mut keys = Vec::new();
@@ -243,7 +308,7 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
                                      excluded.links)",
             &[
                 &row.kind,
-                &row.contract,
+                &row.reference,
                 &row.occasion,
                 &row.title,
                 &row.note,
@@ -253,7 +318,7 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
             ],
         )
         .await?;
-        keys.push(format!("{}:{}:{}", row.kind, row.contract, row.occasion));
+        keys.push(format!("{}:{}:{}", row.kind, row.reference, row.occasion));
     }
     tx.execute(
         "DELETE FROM rent_letters.due WHERE NOT (kind || ':' || ref_id || ':' || occasion = ANY($1))",
@@ -267,8 +332,9 @@ async fn refresh(state: &Shared) -> Result<(), AppError> {
 /// Eine Zeile in rent_letters.due
 struct Row {
     kind: &'static str,
-    contract: i32,
-    /// JJJJ-MM
+    /// ID des Mietverhältnisses, bei `record` des Schreibens
+    reference: i32,
+    /// Siehe [`Due::key`], bei `record` der Monat der neuen Miete
     occasion: String,
     title: String,
     note: String,
@@ -278,52 +344,64 @@ struct Row {
     repeat: Option<i32>,
 }
 
-fn row(
-    item: &Active,
-    letters: &[(i32, Kind, Date)],
-    today: Date,
-    settings: &Settings,
-) -> Option<Row> {
-    let own: Vec<(Kind, Date)> = letters
+/// Was bei einem Mietverhältnis ansteht: die nächste Anpassung und Mieten zum Hinterlegen
+fn rows(item: &Active, letters: &[Past], today: Date, settings: &Settings) -> Vec<Row> {
+    let own: Vec<Past> = letters
         .iter()
-        .filter(|(contract, _, _)| *contract == item.id)
-        .map(|(_, kind, effective)| (*kind, *effective))
+        .filter(|letter| letter.contract == item.id)
+        .cloned()
         .collect();
     // Ohne verknüpfte Einheit wie eine Wohnung behandeln, die Übersicht tut das auch
     let residential = matches!(item.unit_kind.as_str(), "apartment" | "");
-    let due = next_due(&item.history, today, residential, &own)?;
     let place = [item.unit.as_str(), item.property.as_str()]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-    let (title, note) = describe(&due, &item.tenant, &place, settings);
-    Some(Row {
-        kind: due.kind.code(),
-        repeat: (due.kind == Kind::Comparable).then_some(REVIEW_MONTHS),
-        contract: item.id,
-        occasion: due.occasion.iso_month(),
-        title,
-        note,
-        due: due.due.iso(),
-        links: json!([
-            {
-                "label": "Schreiben erstellen",
-                "href": format!("/objekte/schreiben/neu?vertrag={}&art={}", item.id, due.kind.slug()),
-            },
-            {
-                "label": "Mietverhältnis",
-                "href": format!("/eingang/vertraege/{}", item.id),
-            },
-        ]),
-    })
-}
-
-async fn today(db: &impl GenericClient) -> Result<Date, AppError> {
-    let row = db
-        .query_one("SELECT to_char(current_date, 'YYYY-MM-DD')", &[])
-        .await?;
-    Date::parse(row.get(0)).ok_or_else(|| anyhow::anyhow!("Datum der Datenbank unlesbar").into())
+    let contract = json!({
+        "label": "Mietverhältnis",
+        "href": format!("/eingang/vertraege/{}", item.id),
+    });
+    let adjustment = next_due(&item.history, today, residential, &own).map(|due| {
+        let (title, note) = describe(&due, &item.tenant, &place, settings);
+        Row {
+            kind: due.kind.code(),
+            repeat: (due.kind == Kind::Comparable).then_some(REVIEW_MONTHS),
+            reference: item.id,
+            occasion: due.key(),
+            title,
+            note,
+            due: due.due.iso(),
+            links: json!([
+                {
+                    "label": "Schreiben erstellen",
+                    "href": format!("/objekte/schreiben/neu?vertrag={}&art={}", item.id, due.kind.slug()),
+                },
+                contract,
+            ]),
+        }
+    });
+    let to_record = pending::to_record(&own, &item.history, today);
+    let to_record = to_record.into_iter().map(|letter| {
+        let (title, note) = describe_record(letter, &item.tenant, &place);
+        Row {
+            kind: RECORD,
+            repeat: Some(1),
+            reference: letter.id,
+            occasion: letter.effective.iso_month(),
+            title,
+            note,
+            due: letter.effective.add_days(-1).iso(),
+            links: json!([
+                {
+                    "label": "Schreiben",
+                    "href": format!("/objekte/schreiben/{}", letter.id),
+                },
+                contract,
+            ]),
+        }
+    });
+    adjustment.into_iter().chain(to_record).collect()
 }
 
 #[cfg(test)]
@@ -364,6 +442,20 @@ mod tests {
         }
     }
 
+    fn letter(kind: Kind, effective: &str) -> Past {
+        Past {
+            id: 1,
+            contract: 1,
+            kind,
+            effective: d(effective),
+            new_base: 81_230,
+            send_by: Some(d(effective).add_months(-2).last_of_month()),
+            sent: false,
+            recorded: false,
+            dropped: false,
+        }
+    }
+
     fn settings() -> Settings {
         Settings {
             graduated: true,
@@ -397,7 +489,7 @@ mod tests {
              Die Automatik erzeugt das Schreiben ab 31.12.2026."
         );
         // Schreiben zur Stufe erzeugt: nichts mehr offen
-        let letters = [(Kind::Graduated, d("2027-03-01"))];
+        let letters = [letter(Kind::Graduated, "2027-03-01")];
         assert_eq!(next_due(&h, d("2026-12-19"), true, &letters), None);
         // Nach der letzten Stufe: Vergleichsmiete, frühestens ein Jahr nach der Stufe
         let due = next_due(&h, d("2027-04-10"), true, &letters).unwrap();
@@ -428,11 +520,119 @@ mod tests {
         }
         // Erklärung erzeugt, Sollmiete noch nicht hinterlegt
         assert_eq!(
-            next_due(&h, d("2026-12-19"), true, &[(Kind::Index, d("2027-02-01"))]),
+            next_due(
+                &h,
+                d("2026-12-19"),
+                true,
+                &[letter(Kind::Index, "2027-02-01")]
+            ),
             None
         );
         // Ein älteres Schreiben zählt nicht
-        assert!(next_due(&h, d("2026-12-19"), true, &[(Kind::Index, d("2025-08-01"))]).is_some());
+        let old = [letter(Kind::Index, "2025-08-01")];
+        assert_eq!(
+            next_due(&h, d("2026-12-19"), true, &old).unwrap().key(),
+            "2025-08"
+        );
+    }
+
+    #[test]
+    fn a_letter_without_result_does_not_block_the_next_index_adjustment() {
+        let h = history(
+            vec![
+                amount("2024-05-01", 70_000, "contract"),
+                amount("2025-08-01", 72_000, "index"),
+            ],
+            vec![term("index", "2024-05-01", None)],
+        );
+        let next = |letter: &Past, today: &str| {
+            next_due(&h, d(today), true, std::slice::from_ref(letter))
+                .map(|due| (due.key(), due.due.iso(), due.effective.iso()))
+        };
+        let again = |due: &str, effective: &str| {
+            Some(("2025-08/2026-10".into(), due.into(), effective.into()))
+        };
+        // Nicht verschickt: Mit dem Ablauf des Monats braucht es eine neue Erklärung
+        let mut letter = letter(Kind::Index, "2026-10-01");
+        assert_eq!(next(&letter, "2026-10-31"), None);
+        assert_eq!(
+            next(&letter, "2026-11-01"),
+            again("2026-11-30", "2027-01-01")
+        );
+        // Verschickt: gilt, die nächste Anpassung ein Jahr später
+        letter.sent = true;
+        assert_eq!(next(&letter, "2027-07-31"), None);
+        let regular = again("2027-08-31", "2027-10-01");
+        assert_eq!(next(&letter, "2027-08-01"), regular);
+        // Nicht weiterverfolgt: gleicher Termin, steht sofort an
+        letter.dropped = true;
+        assert_eq!(next(&letter, "2026-10-05"), regular);
+
+        // Ein neues Schreiben zählt statt des alten
+        let mut second = letter.clone();
+        second.dropped = false;
+        second.effective = d("2027-10-01");
+        let both = [letter, second];
+        assert_eq!(next_due(&h, d("2027-08-10"), true, &both), None);
+        let due = next_due(&h, d("2027-08-10"), true, &both[..1]).unwrap();
+        let (_, note) = describe(&due, "Anna", "", &settings());
+        assert!(
+            note.ends_with("Das Schreiben zum 10/2026 ist nicht hinterlegt."),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn reminds_to_record_the_new_rent() {
+        let mut h = history(vec![amount("2025-08-01", 72_000, "contract")], Vec::new());
+        let open = |h: &History, letters: &[Past], today: &str| -> Vec<i32> {
+            let found = pending::to_record(letters, h, d(today));
+            found.iter().map(|letter| letter.id).collect()
+        };
+        let mut index = letter(Kind::Index, "2026-10-01");
+        // Zugang bis Ende August: bis dahin steht das Verschicken an
+        assert!(open(&h, std::slice::from_ref(&index), "2026-08-31").is_empty());
+        assert_eq!(
+            open(&h, std::slice::from_ref(&index), "2026-09-01"),
+            [index.id]
+        );
+        index.sent = true;
+        assert_eq!(
+            open(&h, std::slice::from_ref(&index), "2026-08-10"),
+            [index.id]
+        );
+        let (title, note) = describe_record(&index, "Anna", "WE 1");
+        assert_eq!(title, "Neue Miete Anna ab 10/2026 hinterlegen");
+        assert!(
+            note.starts_with(&format!("WE 1. {} kalt ab 10/2026", euro(81_230))),
+            "{note}"
+        );
+
+        // Je Art nur das neueste, ohne freie Schreiben und Staffel-Erinnerungen
+        let mut comparable = letter(Kind::Comparable, "2026-11-01");
+        comparable.id = 2;
+        comparable.sent = true;
+        let mut newer = index.clone();
+        newer.id = 3;
+        let mut reminder = letter(Kind::Graduated, "2026-10-01");
+        reminder.sent = true;
+        let letters = [index.clone(), comparable.clone(), newer, reminder];
+        assert_eq!(open(&h, &letters, "2026-09-10"), [2, 3]);
+        let (title, note) = describe_record(&comparable, "Ben", "");
+        assert_eq!(title, "Zustimmung Ben zur Mieterhöhung ab 11/2026");
+        assert!(note.contains("endet am 31.10.2026"), "{note}");
+
+        for change in [
+            |letter: &mut Past| letter.recorded = true,
+            |letter: &mut Past| letter.dropped = true,
+        ] {
+            let mut done = index.clone();
+            change(&mut done);
+            assert!(open(&h, &[done], "2026-09-10").is_empty());
+        }
+        // Von Hand in der Eingangskontrolle eingetragen
+        h.amounts.push(amount("2026-10-01", 81_230, "index"));
+        assert!(open(&h, &[index], "2026-09-10").is_empty());
     }
 
     #[test]
@@ -464,9 +664,34 @@ mod tests {
                 &h,
                 d("2026-03-01"),
                 true,
-                &[(Kind::Comparable, d("2026-06-01"))]
+                &[letter(Kind::Comparable, "2026-06-01")]
             ),
             None
+        );
+        // Ohne Zustimmung und ohne Klage: nach drei Monaten braucht es ein neues Verlangen
+        let mut refused = letter(Kind::Comparable, "2026-06-01");
+        let next = |letter: &Past, today: &str| {
+            let due = next_due(&h, d(today), true, std::slice::from_ref(letter))?;
+            Some((due.key(), due.due.iso(), due.effective.iso()))
+        };
+        assert_eq!(next(&refused, "2026-08-31"), None);
+        assert_eq!(
+            next(&refused, "2026-09-01"),
+            Some((
+                "2025-02/2026-06".into(),
+                "2026-09-01".into(),
+                "2026-12-01".into()
+            ))
+        );
+        // Abgelehnt und abgehakt: Prüfung ein Jahr nach dem Verlangen
+        refused.dropped = true;
+        assert_eq!(
+            next(&refused, "2026-05-10"),
+            Some((
+                "2025-02/2026-06".into(),
+                "2027-03-01".into(),
+                "2027-06-01".into()
+            ))
         );
         // Vereinbarte Erhöhung: nichts anstehend
         let mut agreed = h.clone();
