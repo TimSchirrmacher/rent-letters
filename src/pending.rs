@@ -5,8 +5,9 @@
 //!   ist sie liegen geblieben und braucht eine neue Erklärung.
 //! - Indexanpassung, verschickt: Sie gilt auch ohne Hinterlegen, die nächste folgt ein Jahr
 //!   später (§ 557b Abs. 2 BGB). Bis dahin erinnert die Aufgabe ans Hinterlegen.
-//! - Vergleichsmiete: bis drei Monate nach dem Monat, ab dem sie gelten sollte. So lange lässt
-//!   sich die Zustimmung einklagen (§ 558b Abs. 2 BGB), danach braucht es ein neues Verlangen.
+//! - Vergleichsmiete: bis zum Ende der Klagefrist. Der Mieter kann bis zum Ablauf des zweiten
+//!   Monats nach dem Zugang zustimmen, danach bleiben drei Monate für eine Klage (§ 558b Abs. 2
+//!   BGB). Dann braucht es ein neues Verlangen.
 //! - Nicht weiterverfolgt: Die nächste Möglichkeit steht ein Jahr später an.
 //!
 //! Danach richten sich die Automatik (auto.rs) und die anstehenden Aufgaben (due.rs).
@@ -26,10 +27,31 @@ pub struct Past {
     pub new_base: i64,
     /// Beim Mieter spätestens am
     pub send_by: Option<Date>,
-    /// Per Mail oder auf anderem Weg verschickt
-    pub sent: bool,
+    /// Per Mail oder auf anderem Weg verschickt, zuerst am
+    pub sent: Option<Date>,
     pub recorded: bool,
     pub dropped: bool,
+}
+
+impl Past {
+    /// Monat des Zugangs: beim Versand, solange das Schreiben nicht raus ist, wie geplant. Kommt
+    /// ein Brief erst im nächsten Monat an, sind die Fristen in Wahrheit länger, nie kürzer.
+    fn receipt(&self) -> Date {
+        self.sent
+            .or(self.send_by)
+            .unwrap_or_else(|| self.effective.add_months(-3))
+            .first_of_month()
+    }
+
+    /// Vergleichsmiete: letzter Tag für die Zustimmung des Mieters
+    pub fn consent_until(&self) -> Date {
+        self.receipt().add_months(3).add_days(-1)
+    }
+
+    /// Vergleichsmiete: letzter Tag für eine Klage auf Zustimmung
+    pub fn claim_until(&self) -> Date {
+        self.receipt().add_months(6).add_days(-1)
+    }
 }
 
 /// Schreiben aller oder eines Mietverhältnisses, nach Nummer
@@ -38,8 +60,8 @@ pub async fn load(db: &impl GenericClient, contract: Option<i32>) -> Result<Vec<
         .query(
             "SELECT id, contract_id, kind, to_char(effective_month, 'YYYY-MM-DD'),
                     round(new_base * 100)::bigint, to_char(send_by, 'YYYY-MM-DD'),
-                    mailed_at IS NOT NULL OR posted_on IS NOT NULL, recorded,
-                    dropped_at IS NOT NULL
+                    to_char(least((mailed_at AT TIME ZONE 'Europe/Berlin')::date, posted_on),
+                            'YYYY-MM-DD'), recorded, dropped_at IS NOT NULL
              FROM rent_letters.letters WHERE $1::int IS NULL OR contract_id = $1 ORDER BY id",
             &[&contract],
         )
@@ -53,7 +75,7 @@ pub async fn load(db: &impl GenericClient, contract: Option<i32>) -> Result<Vec<
                 effective: Date::parse(row.get(3))?,
                 new_base: row.get(4),
                 send_by: row.get::<_, Option<&str>>(5).and_then(Date::parse),
-                sent: row.get(6),
+                sent: row.get::<_, Option<&str>>(6).and_then(Date::parse),
                 recorded: row.get(7),
                 dropped: row.get(8),
             })
@@ -94,18 +116,20 @@ pub fn next(letters: &[Past], kind: Kind, since: Date, today: Date) -> Next {
         };
     }
     // `from` lässt Zeit für den Zugang: beim Index zwei, bei der Vergleichsmiete drei Monate
-    let (open, from) = match kind {
-        Kind::Index if letter.sent || letter.recorded => (10, 12),
-        Kind::Index => (1, 3),
-        _ => (3, 6),
+    let (end, from) = match kind {
+        Kind::Index if letter.sent.is_some() || letter.recorded => {
+            (last.add_months(10), last.add_months(12))
+        }
+        Kind::Index => (last.add_months(1), last.add_months(3)),
+        _ => {
+            let end = open_until(letter);
+            (end, end.add_months(3))
+        }
     };
-    if today < last.add_months(open) {
+    if today < end {
         Next::Waiting
     } else {
-        Next::Again {
-            last,
-            from: last.add_months(from),
-        }
+        Next::Again { last, from }
     }
 }
 
@@ -133,19 +157,23 @@ pub fn to_record<'a>(letters: &'a [Past], history: &History, today: Date) -> Vec
 }
 
 /// Verschickt, oder es müsste schon beim Mieter sein. Vereinbarungen haben keine Frist, sie
-/// werden oft bei einem Treffen unterschrieben.
+/// werden oft bei einem Treffen unterschrieben. Bei der Vergleichsmiete läuft ohne Versand keine
+/// Frist für die Zustimmung; erst wenn auch sie vorbei wäre, wurde wohl nur der Vermerk vergessen.
 fn started(letter: &Past, today: Date) -> bool {
-    letter.sent
-        || today
-            > letter
-                .send_by
-                .unwrap_or_else(|| letter.effective.add_months(-1))
+    let overdue = match letter.kind {
+        Kind::Comparable => letter.consent_until(),
+        _ => letter
+            .send_by
+            .unwrap_or_else(|| letter.effective.add_months(-1)),
+    };
+    letter.sent.is_some() || today > overdue
 }
 
+/// Erster Tag, an dem aus dem Schreiben nichts mehr wird
 fn open_until(letter: &Past) -> Date {
     match letter.kind {
-        Kind::Index if !letter.sent => letter.effective.add_months(1),
-        Kind::Comparable => letter.effective.add_months(3),
+        Kind::Index if letter.sent.is_none() => letter.effective.add_months(1),
+        Kind::Comparable => letter.claim_until().add_days(1),
         _ => letter.effective.add_months(12),
     }
 }
