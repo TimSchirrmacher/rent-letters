@@ -74,14 +74,19 @@ impl Due {
     }
 }
 
-/// Das Nächste, was bei einem Mietverhältnis ansteht. `letters`: Schreiben zu diesem
-/// Mietverhältnis. `residential`: Wohnung, nur dort gilt § 558 BGB.
+/// Das Nächste, was bei einem Mietverhältnis ansteht, nichts nach dem letzten Monat. `letters`:
+/// Schreiben zu diesem Mietverhältnis. `residential`: Wohnung, nur dort gilt § 558 BGB.
 pub fn next_due(
     history: &History,
     today: Date,
     residential: bool,
     letters: &[Past],
 ) -> Option<Due> {
+    next(history, today, residential, letters)
+        .filter(|due| history.end.is_none_or(|end| due.effective <= end))
+}
+
+fn next(history: &History, today: Date, residential: bool, letters: &[Past]) -> Option<Due> {
     let month = today.first_of_month().max(history.start);
     if history.kind_at(month) == "graduated" {
         // Vereinbarte Stufe: Erinnerung, die Miete selbst steht schon fest
@@ -370,7 +375,11 @@ fn rows(item: &Active, letters: &[Past], today: Date, settings: &Settings) -> Ve
         }
     });
     let to_record = pending::to_record(&own, &item.history, today);
-    let to_record = to_record.into_iter().map(|letter| {
+    let ends = |month: Date| item.history.end.is_some_and(|end| month > end);
+    let to_record = to_record
+        .into_iter()
+        .filter(|letter| !ends(letter.effective));
+    let to_record = to_record.map(|letter| {
         let comparable = letter.kind == Kind::Comparable;
         let claim = comparable && today > letter.consent_until();
         let (title, note) = if claim {
@@ -465,6 +474,22 @@ mod tests {
             last_run: String::new(),
             last_result: String::new(),
         }
+    }
+
+    #[test]
+    fn nothing_after_the_last_month() {
+        let mut h = history(
+            vec![
+                amount("2025-03-01", 80_000, "contract"),
+                amount("2027-03-01", 82_000, "graduated"),
+            ],
+            Vec::new(),
+        );
+        let step = |h: &History| next_due(h, d("2026-12-19"), true, &[]).map(|due| due.effective);
+        h.end = Some(d("2027-03-01"));
+        assert_eq!(step(&h), Some(d("2027-03-01")));
+        h.end = Some(d("2027-02-01"));
+        assert_eq!(step(&h), None);
     }
 
     #[test]
