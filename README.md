@@ -159,6 +159,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.30.0 (2026-12-29)
+
+- Neue Art „Kautionsabrechnung“ nach dem Auszug mit Zinsen, Abzügen und Einbehalt, vorbelegt aus der Eingangskontrolle; Vorlagen kaution.tex und kaution.en.tex
+
 ### 0.29.0 (2026-12-29)
 
 - Neue Art „Zahlungserinnerung“ in drei Stufen bis zur letzten Mahnung, vorbelegt mit den offenen Monaten aus der Eingangskontrolle, auf Wunsch mit Verzugszinsen (§ 288 BGB); Vorlagen mahnung.tex und mahnung.en.tex
