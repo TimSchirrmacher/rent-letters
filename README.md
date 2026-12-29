@@ -153,6 +153,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.28.2 (2026-12-29)
+
+- Für verkaufte Objekte gibt es keine Erinnerungen an Mietanpassungen mehr
+- Neuer Menüpunkt „Start“ mit der Startseite
+
 ### 0.28.1 (2026-12-29)
 
 - Die Anmeldung verlängert sich bei Nutzung; läuft sie ab, bleiben die Eingaben auf der Seite stehen
