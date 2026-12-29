@@ -153,6 +153,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.28.1 (2026-12-29)
+
+- Die Anmeldung verlängert sich bei Nutzung; läuft sie ab, bleiben die Eingaben auf der Seite stehen
+- Sichtbare Meldung, wenn sich ein Teil der Seite nicht laden oder speichern lässt
+
 ### 0.28.0 (2026-12-29)
 
 - Vergleichsmiete: Zustimmungsfrist und danach die Klagefrist (§ 558b BGB) erscheinen unter Aufgaben und zählen ab dem tatsächlichen Versand
