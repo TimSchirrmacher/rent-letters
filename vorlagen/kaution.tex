@@ -1,0 +1,76 @@
+<% extends "rahmen.tex" %>
+<# Abrechnung der Kaution nach dem Auszug. `kaution.art` ist money (Geld), pledge (verpfändetes
+   Guthaben des Mieters) oder guarantee (Bürgschaft oder Kautionsversicherung). #>
+<% block betreff %><< kaution.titel >><% endblock %>
+<% block inhalt %>
+<% set wir = absender.mehrere %>
+<% set mir = "uns" if wir else "mir" %>
+<% if kaution.ende %>
+Ihr Mietverhältnis ist zum << kaution.ende|datum >> beendet<% if kaution.rueckgabe %>, die Wohnung haben Sie am << kaution.rueckgabe|datum >> zurückgegeben<% endif %>.
+<% endif %>
+<% if kaution.art == "money" %>
+Über Ihre Kaution << "rechnen wir" if wir else "rechne ich" >> wie folgt ab:
+<% elif kaution.abzuege %>
+Gegen Sie bestehen noch folgende Forderungen:
+<% else %>
+Forderungen gegen Sie bestehen nicht mehr.
+<% endif %>
+<% if kaution.art == "money" or kaution.abzuege %>
+
+\begin{center}
+\begin{tabular}{@{}p{0.62\textwidth}r@{}}
+\toprule
+<% if kaution.art == "money" %>
+Eingezahlte Kaution & << kaution.eingezahlt|euro >> \\
+<% if kaution.zinsen %>
+Zinsen & << kaution.zinsen|euro >> \\
+<% endif %>
+<% endif %>
+<% for abzug in kaution.abzuege %>
+<< abzug.text >> & <% if kaution.art == "money" %>$-$<% endif %><< abzug.betrag|euro >> \\
+<% endfor %>
+<% if kaution.einbehalt %>
+Vorläufiger Einbehalt & $-$<< kaution.einbehalt|euro >> \\
+<% endif %>
+\midrule
+<% if kaution.nachzahlung %>
+Noch zu zahlen & \textbf{<< kaution.nachzahlung|euro >>} \\
+<% else %>
+Auszahlung & \textbf{<< kaution.auszahlung|euro >>} \\
+<% endif %>
+\bottomrule
+\end{tabular}
+\end{center}
+<% endif %>
+<% if kaution.einbehalt %>
+
+
+Den Einbehalt << "behalten wir" if wir else "behalte ich" >> zurück<% if kaution.einbehalt_grund %>: << kaution.einbehalt_grund >><% else %>, bis die Betriebskosten für Ihr letztes Mietjahr abgerechnet sind<% endif %>. Danach << "rechnen wir" if wir else "rechne ich" >> auch darüber ab.
+<% endif %>
+<% if kaution.nachzahlung %>
+
+
+Bitte überweisen Sie << kaution.nachzahlung|euro >> bis zum \textbf{<< kaution.frist|datum >>}<% if absender.iban %> auf das Konto mit der IBAN \mbox{<< absender.iban >>}<% endif %>.
+<% elif kaution.auszahlung %>
+
+
+<% if kaution.iban %>
+Die Auszahlung << "überweisen wir" if wir else "überweise ich" >> in den nächsten Tagen auf Ihr Konto mit der IBAN \mbox{<< kaution.iban >>}.
+<% else %>
+Bitte nennen Sie << mir >> Ihre Bankverbindung, dann << "überweisen wir" if wir else "überweise ich" >> die Auszahlung.
+<% endif %>
+<% endif %>
+<% if kaution.art == "guarantee" and not kaution.nachzahlung %>
+
+
+Aus der Bürgschaft << "stellen wir" if wir else "stelle ich" >> keine Ansprüche mehr. Die Urkunde erhalten Sie mit diesem Schreiben zurück.
+<% elif kaution.art == "pledge" and not kaution.nachzahlung %>
+
+
+Das verpfändete Guthaben << "geben wir" if wir else "gebe ich" >> hiermit frei.
+<% elif kaution.art != "money" %>
+
+
+Nach der Zahlung << "geben wir" if wir else "gebe ich" >> die gestellte Sicherheit zurück.
+<% endif %>
+<% endblock %>

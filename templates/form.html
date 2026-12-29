@@ -3,7 +3,7 @@
 {% block content %}
 <div class="toolbar">
   <div>
-    <h1>{{ label }}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "staffel" %}Keine Mieterhöhung: Die Stufen einer Staffelmiete sind schon im Mietvertrag vereinbart und gelten von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur an die nächste Stufe. Vorgeschlagen ist die nächste Stufe aus der Eingangskontrolle.{% else if art == "index" %}Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).{% else if art == "staffelvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Staffelmiete (§ 557a BGB): Die Kaltmiete steigt zu festen Terminen um feste Beträge, jede Stufe gilt mindestens ein Jahr. Solange sind Erhöhungen auf die Vergleichsmiete und nach Modernisierung ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Vertragsart und die Stufen als Sollmieten in die Eingangskontrolle ein.</span>{% else if art == "indexvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Indexmiete (§ 557b BGB): Die Kaltmiete folgt dem Verbraucherpreisindex, angepasst wird höchstens einmal im Jahr. Erhöhungen auf die Vergleichsmiete sind dann ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Indexmiete als Vertragsart in die Eingangskontrolle ein.</span>{% else if art == "mahnung" %}<span>Erinnert an offene Mieten, vorbelegt aus dem Rückstand in der Eingangskontrolle. Nach einer verschickten Erinnerung zu denselben Monaten ist die Mahnung vorgeschlagen, danach die letzte Mahnung.</span><span>Die Miete ist nach dem Kalender fällig: In Verzug ist der Mieter auch ohne Mahnung (§ 286 Abs. 2 Nr. 1 BGB). Verschickt wird nichts von selbst.</span>{% else if art == "frei" %}<span>Ein Schreiben mit eigenem Betreff und Text, z. B. eine Ankündigung von Handwerkern oder eine Mitteilung zum Haus. Absender, Empfänger und Anrede sind wie bei den anderen Schreiben vorbelegt.</span><span>Es geht bei jeder Vertragsart, prüft keine Fristen und trägt nichts in die Eingangskontrolle ein.</span>{% else if art == "modernisierung" %}<span>Nach einer Modernisierung darf die jährliche Miete um 8 % der für die Wohnung aufgewendeten Kosten steigen (§ 559 BGB). Abgezogen werden Kosten für ohnehin fällige Erhaltung und Drittmittel wie Zuschüsse (§ 559a BGB); Kosten für mehrere Wohnungen werden angemessen verteilt, hier nach Wohnfläche.</span><span>Kappung: in sechs Jahren höchstens 3 € je m² im Monat, bei einer Miete unter 7 €/m² höchstens 2 €/m² (§ 559 Abs. 3a BGB). Die neue Miete gilt ab dem dritten Monat nach Zugang, ohne Ankündigung nach § 555c BGB sechs Monate später (§ 559b BGB). Für kleine Maßnahmen gibt es das vereinfachte Verfahren (§ 559c BGB), für den Heizungstausch eigene Regeln (§ 559e BGB). Nur bei einem normalen Mietvertrag, bei Staffel- und Indexmiete nicht wählbar.</span>{% else %}Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).{% endif %}</span></span> <span class="muted">· {{ tenant }}</span></h1>
+    <h1>{{ label }}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "staffel" %}Keine Mieterhöhung: Die Stufen einer Staffelmiete sind schon im Mietvertrag vereinbart und gelten von selbst (§ 557a BGB). Das Schreiben erinnert den Mieter nur an die nächste Stufe. Vorgeschlagen ist die nächste Stufe aus der Eingangskontrolle.{% else if art == "index" %}Die Anpassung einer Indexmiete gilt ab dem übernächsten Monat nach Zugang des Schreibens (§ 557b BGB). Die Miete muss davor mindestens ein Jahr unverändert gewesen sein. Indexwerte: Verbraucherpreisindex für Deutschland beim Statistischen Bundesamt (destatis.de, Monatswerte).{% else if art == "staffelvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Staffelmiete (§ 557a BGB): Die Kaltmiete steigt zu festen Terminen um feste Beträge, jede Stufe gilt mindestens ein Jahr. Solange sind Erhöhungen auf die Vergleichsmiete und nach Modernisierung ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Vertragsart und die Stufen als Sollmieten in die Eingangskontrolle ein.</span>{% else if art == "indexvereinbarung" %}<span>Statt eines normalen Mietvertrags vereinbaren Vermieter und Mieter eine Indexmiete (§ 557b BGB): Die Kaltmiete folgt dem Verbraucherpreisindex, angepasst wird höchstens einmal im Jahr. Erhöhungen auf die Vergleichsmiete sind dann ausgeschlossen.</span><span>Das Schreiben enthält die Vereinbarung als Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Erst mit der Unterschrift des Mieters gilt sie: dann hinterlegen, auch später auf der Seite des Schreibens. Das trägt die Indexmiete als Vertragsart in die Eingangskontrolle ein.</span>{% else if art == "mahnung" %}<span>Erinnert an offene Mieten, vorbelegt aus dem Rückstand in der Eingangskontrolle. Nach einer verschickten Erinnerung zu denselben Monaten ist die Mahnung vorgeschlagen, danach die letzte Mahnung.</span><span>Die Miete ist nach dem Kalender fällig: In Verzug ist der Mieter auch ohne Mahnung (§ 286 Abs. 2 Nr. 1 BGB). Verschickt wird nichts von selbst.</span>{% else if art == "kaution" %}<span>Rechnet nach dem Auszug über die Kaution ab, vorbelegt aus der Eingangskontrolle: Eingänge, Zinsen und als Abzüge die offenen Mieten. Weitere Abzüge wie Schäden kommen dazu, normale Abnutzung zählt nicht (§ 538 BGB).</span><span>Die Abzüge stehen mit dem Erzeugen auch bei der Kaution in der Eingangskontrolle, die Auszahlung erst, wenn sie dort eingetragen ist.</span>{% else if art == "frei" %}<span>Ein Schreiben mit eigenem Betreff und Text, z. B. eine Ankündigung von Handwerkern oder eine Mitteilung zum Haus. Absender, Empfänger und Anrede sind wie bei den anderen Schreiben vorbelegt.</span><span>Es geht bei jeder Vertragsart, prüft keine Fristen und trägt nichts in die Eingangskontrolle ein.</span>{% else if art == "modernisierung" %}<span>Nach einer Modernisierung darf die jährliche Miete um 8 % der für die Wohnung aufgewendeten Kosten steigen (§ 559 BGB). Abgezogen werden Kosten für ohnehin fällige Erhaltung und Drittmittel wie Zuschüsse (§ 559a BGB); Kosten für mehrere Wohnungen werden angemessen verteilt, hier nach Wohnfläche.</span><span>Kappung: in sechs Jahren höchstens 3 € je m² im Monat, bei einer Miete unter 7 €/m² höchstens 2 €/m² (§ 559 Abs. 3a BGB). Die neue Miete gilt ab dem dritten Monat nach Zugang, ohne Ankündigung nach § 555c BGB sechs Monate später (§ 559b BGB). Für kleine Maßnahmen gibt es das vereinfachte Verfahren (§ 559c BGB), für den Heizungstausch eigene Regeln (§ 559e BGB). Nur bei einem normalen Mietvertrag, bei Staffel- und Indexmiete nicht wählbar.</span>{% else %}Erhöhung bis zur ortsüblichen Vergleichsmiete (§§ 558 bis 558b BGB): Der Mieter muss zustimmen, die neue Miete gilt ab dem dritten Monat nach Zugang. Die Miete muss dann 15 Monate unverändert sein, und in drei Jahren darf sie höchstens um 20 % steigen (in Gebieten mit Verordnung 15 %).{% endif %}</span></span> <span class="muted">· {{ tenant }}</span></h1>
     {% if !unit.is_empty() %}<div class="muted">{{ unit }}{% if !property.is_empty() %} · {{ property }}{% endif %}</div>{% endif %}
   </div>
   <div class="actions">
@@ -18,7 +18,7 @@
 {% endif %}
 
 {% include "errors.html" %}
-{% if art != "frei" && art != "mahnung" && (!term.is_empty() || !possible.is_empty()) %}
+{% if art != "frei" && art != "mahnung" && art != "kaution" && (!term.is_empty() || !possible.is_empty()) %}
 <div class="panel">
   <dl class="facts">
     <dt>Vertragsart</dt><dd>{% if term.is_empty() %}normaler Mietvertrag{% else %}{{ term }}{% endif %} <a class="small" href="/eingang/vertraege/{{ contract_id }}#vertragsart">ändern</a></dd>
@@ -31,6 +31,9 @@
 {% endif %}
 {% if art == "mahnung" && no_arrears && letter_id.is_none() %}
 <div class="notice">In der Eingangskontrolle ist gerade kein Rückstand bekannt. Die offenen Beträge lassen sich hier eintragen.</div>
+{% endif %}
+{% if art == "kaution" && no_deposit && letter_id.is_none() %}
+<div class="notice">Die Kaution ist noch nicht erfasst. <a href="/eingang/vertraege/{{ contract_id }}/kaution">Kaution erfassen</a>, dann sind Eingänge und Zinsen hier vorbelegt und die Aufgaben erinnern an die Auszahlung.</div>
 {% endif %}
 {% if !sender_ok %}
 <div class="notice">Für den Briefkopf fehlt noch der Absender: <a href="/objekte/schreiben/absender?zurueck={{ back }}">Absender eintragen</a> (Name, Anschrift, IBAN), einmal für alle Schreiben. Danach geht es hierher zurück.</div>
@@ -82,7 +85,7 @@
       {% if art == "index" || art == "vergleich" || art == "modernisierung" %}
       <label><span>Zugang beim Mieter<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Der Tag, an dem der Brief beim Mieter ankommt. Davon hängen die Fristen ab. Sicher ist der Einwurf mit Zeugen oder die persönliche Übergabe; bei mehreren Mietern an alle richten.</span></span></span><input name="zugang" value="{{ input.zugang|de }}" required{% if art == "index" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#index-computed" hx-target="#index-computed" hx-swap="outerHTML"{% else if art == "vergleich" %} hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#vergleich-computed" hx-target="#vergleich-computed" hx-swap="outerHTML"{% endif %} data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
       {% endif %}
-      {% if art == "frei" || art == "mahnung" %}
+      {% if art == "frei" || art == "mahnung" || art == "kaution" %}
       <input type="hidden" name="vertrag_vom" value="{{ input.vertrag_vom }}">
       {% else %}
       <label>Mietvertrag vom <input name="vertrag_vom" value="{{ input.vertrag_vom|de }}" data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
@@ -101,6 +104,41 @@
       <label class="wide"><span>Text<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Der Text nach der Anrede. Eine Leerzeile beginnt einen neuen Absatz, ein einfacher Zeilenumbruch bleibt ein Umbruch.</span><span>Zeilen, die mit „- “ beginnen, werden zur Aufzählung. Sonderzeichen wie %, &amp;, $ oder # erscheinen so, wie sie hier stehen.</span></span></span></span><textarea name="freitext" rows="12" required>{{ input.freitext }}</textarea></label>
       <label class="wide"><span>Grußformel<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vor der Unterschrift. Leer oder „Mit freundlichen Grüßen“: der übliche Gruß in der Sprache des Schreibens.</span></span></span><input name="gruss" value="{{ input.gruss }}" maxlength="200"></label>
     </div>
+  </fieldset>
+  {% else if art == "kaution" %}
+  <fieldset>
+    <legend>Kaution</legend>
+    <input type="hidden" name="kaution_art" value="{{ input.kaution_art }}">
+    <div class="fields">
+      {% if input.kaution_art == "money" %}
+      <label>Eingezahlt € <input name="kaution_betrag" value="{{ input.kaution_betrag }}" inputmode="decimal" required></label>
+      <label>Zinsen € <input name="kaution_zinsen" value="{{ input.kaution_zinsen }}" inputmode="decimal"></label>
+      {% endif %}
+      <label>Rückgabe der Wohnung (optional) <input name="kaution_rueckgabe" value="{{ input.kaution_rueckgabe|de }}" data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+      <label><span>IBAN des Mieters (optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Für die Auszahlung. Ohne IBAN bittet das Schreiben um die Bankverbindung.</span></span></span><input name="kaution_iban" value="{{ input.kaution_iban }}" maxlength="42" autocomplete="off"></label>
+      <label><span>Frist für eine Nachzahlung<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Steht nur im Schreiben, wenn die Abzüge höher sind als die Kaution.</span></span></span><input name="kaution_frist" value="{{ input.kaution_frist|de }}" data-datum placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+    </div>
+  </fieldset>
+  <fieldset id="abzuege">
+    <legend>Abzüge<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Je Forderung eine Zeile, am besten mit Beleg als Anlage. Bei Schäden zählt der Zeitwert, nicht der Neupreis.</span></span></legend>
+    <div class="komponenten" data-komponenten>
+      <div class="table-wrap"{% if deduction_rows.is_empty() %} hidden{% endif %} data-komponenten-tabelle>
+      <table>
+        <thead><tr><th>Wofür</th><th>Betrag €</th><th></th></tr></thead>
+        <tbody data-komponenten-zeilen>
+          {% for r in deduction_rows %}{% include "deduction_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <template data-komponente-vorlage>{% let r = deduction_blank %}{% include "deduction_row.html" %}</template>
+      <div class="actions"><button type="submit" class="secondary" name="aktion" value="abzug-neu" formnovalidate data-komponente-neu>+ Abzug</button></div>
+    </div>
+    {% if input.kaution_art == "money" %}
+    <div class="fields">
+      <label><span>Vorläufiger Einbehalt € (optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Für eine Nachzahlung aus der noch ausstehenden Betriebskostenabrechnung, höchstens so viel, wie zu erwarten ist, etwa nach der letzten Abrechnung.</span><span>Der Betrag bleibt bei der Kaution stehen, eine Aufgabe erinnert an die Abrechnung.</span></span></span></span><input name="kaution_einbehalt" value="{{ input.kaution_einbehalt }}" inputmode="decimal"></label>
+      <label class="wide">Grund des Einbehalts (optional) <input name="kaution_einbehalt_grund" value="{{ input.kaution_einbehalt_grund }}" maxlength="200" placeholder="leer: Betriebskosten des letzten Mietjahrs"></label>
+    </div>
+    {% endif %}
   </fieldset>
   {% else if art == "mahnung" %}
   <fieldset>
@@ -408,7 +446,7 @@
     <label>Eigener Absatz vor dem Gruß (optional) <textarea name="zusatz" rows="3">{{ input.zusatz }}</textarea></label>
     {% endif %}
     <label>Anlagen, eine je Zeile{% if art == "vergleich" %} (die Zustimmungserklärung ist immer dabei){% else if art == "staffelvereinbarung" || art == "indexvereinbarung" %} (die Vereinbarung ist immer dabei){% endif %} <textarea name="anlagen" rows="2">{{ input.anlagen }}</textarea></label>
-    {% if art != "staffel" && art != "frei" && art != "mahnung" %}
+    {% if art != "staffel" && art != "frei" && art != "mahnung" && art != "kaution" %}
     <div class="option">
       <label class="check"><input type="checkbox" name="hinterlegen" value="ja"{% if input.hinterlegen == "ja" %} checked{% endif %}> {% if art == "staffelvereinbarung" %}Staffelmiete und Stufen{% else if art == "indexvereinbarung" %}Indexmiete als Vertragsart{% else %}Neue Kaltmiete{% endif %} in der Eingangskontrolle hinterlegen</label>
       {% if art != "staffel" && art != "index" %}<span class="help" tabindex="0">?<span class="help-text" role="tooltip">{% if art == "vergleich" %}Geschuldet ist die neue Miete erst mit der Zustimmung. Stimmt der Mieter nicht zu, die Sollmiete in der Eingangskontrolle wieder löschen.{% else %}Die Vereinbarung gilt erst mit der Unterschrift des Mieters. Hinterlegen lässt sie sich auch später auf der Seite des Schreibens.{% endif %}</span></span>{% endif %}
@@ -423,7 +461,7 @@
   </div>
 </form>
 
-{% if art != "frei" && art != "mahnung" %}
+{% if art != "frei" && art != "mahnung" && art != "kaution" %}
 <h2>Sollmieten in der Eingangskontrolle</h2>
 <div class="table-wrap">
 <table>

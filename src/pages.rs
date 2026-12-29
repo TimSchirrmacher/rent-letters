@@ -17,6 +17,7 @@ use crate::{
     components::{self, UnitPart},
     contract::{self, Active, Contract, NO_ACCESS, Sender, is_missing_access},
     date::Date,
+    deposit,
     exchange::{Cell, FormatQuery, Table},
     filters,
     form::{self, Draft, Entries, Input, Kind, Outcome},
@@ -546,14 +547,20 @@ struct FormPage {
     termination: String,
     /// Ohne Rückstand in der Eingangskontrolle
     no_arrears: bool,
+    /// Ohne Kaution in der Eingangskontrolle
+    no_deposit: bool,
+    /// Abzüge der Kautionsabrechnung und eine leere Zeile
+    deduction_rows: Vec<deposit::Row>,
+    deduction_blank: deposit::Row,
 }
 
-/// Betreff eines freien Schreibens, bei einer Mahnung Stufe, Betrag und Frist
+/// Betreff eines freien Schreibens, bei einer Mahnung Stufe, Betrag und Frist, bei einer
+/// Kautionsabrechnung ihr Ergebnis
 fn subject(kind: Kind, input: &Input) -> String {
-    if kind == Kind::Reminder {
-        overdue::summary(input)
-    } else {
-        input.betreff.trim().to_owned()
+    match kind {
+        Kind::Reminder => overdue::summary(input),
+        Kind::Deposit => deposit::summary(input),
+        _ => input.betreff.trim().to_owned(),
     }
 }
 
@@ -766,6 +773,9 @@ fn form_page(
         },
         step_rows: steps::rows(&input.stufen, input.aktion == steps::ADD),
         step_blank: steps::rows(&[], true).remove(0),
+        deduction_rows: deposit::rows(&input.kaution_abzuege, input.aktion == deposit::ADD),
+        deduction_blank: deposit::rows(&[], true).remove(0),
+        no_deposit: contract.deposit.kind.is_empty(),
         input,
         back: encode(&action),
         official: series
@@ -925,15 +935,17 @@ async fn update(
 fn input_from(fields: Vec<(String, String)>) -> Input {
     let (components, fields) = components::from_fields(fields);
     let (steps, fields) = steps::from_fields(fields);
+    let (deductions, fields) = deposit::from_fields(fields);
     let map = fields
         .into_iter()
-        .filter(|(key, _)| key != "komponenten" && key != "stufen")
+        .filter(|(key, _)| !["komponenten", "stufen", "kaution_abzuege"].contains(&key.as_str()))
         .map(|(key, value)| (key, serde_json::Value::String(value)))
         .collect();
     let mut input: Input =
         serde_json::from_value(serde_json::Value::Object(map)).unwrap_or_default();
     input.komponenten = components;
     input.stufen = steps;
+    input.kaution_abzuege = deductions;
     input
 }
 
@@ -981,8 +993,9 @@ async fn submit(
     }
     // Neu berechnen nach geändertem Monat oder Zugang (htmx), ohne Prüfung. Ebenso Zeilen
     // hinzufügen und entfernen ohne JavaScript.
-    if ["vorschau", components::ADD, steps::ADD].contains(&input.aktion.as_str())
+    if ["vorschau", components::ADD, steps::ADD, deposit::ADD].contains(&input.aktion.as_str())
         || input.aktion.starts_with(components::REMOVE)
+        || input.aktion.starts_with(deposit::REMOVE)
         || input.aktion.starts_with(steps::REMOVE)
     {
         return form_page(kind, &contract, input, None, letter_id, sender_ok);
@@ -1003,7 +1016,11 @@ fn send_by(kind: Kind, input: &Input, effective: Date) -> Option<Date> {
     match kind {
         Kind::Index | Kind::Comparable | Kind::Modernization => Date::parse(&input.zugang),
         Kind::Graduated => Some(effective.add_months(-1)),
-        Kind::GraduatedAgreement | Kind::IndexAgreement | Kind::Free | Kind::Reminder => None,
+        Kind::GraduatedAgreement
+        | Kind::IndexAgreement
+        | Kind::Free
+        | Kind::Reminder
+        | Kind::Deposit => None,
     }
 }
 
@@ -1145,6 +1162,9 @@ pub(crate) async fn produce(
         drop(tx);
         outcome.errors.push(message);
         return Ok(Err(outcome));
+    }
+    if kind == Kind::Deposit {
+        deposit::record(&*tx, contract.id, id, draft.date, input).await?;
     }
     // Der Aufgaben-Service legt daraus die Aufgabe zum Verschicken an
     tx.batch_execute("NOTIFY rent_letters_changed").await?;
@@ -1849,6 +1869,9 @@ async fn delete(
     }
     let db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
+    if letter.kind == Kind::Deposit {
+        deposit::forget(&**db, id).await?;
+    }
     db.execute("DELETE FROM rent_letters.letters WHERE id = $1", &[&id])
         .await?;
     db.batch_execute("NOTIFY rent_letters_changed").await?;

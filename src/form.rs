@@ -7,6 +7,7 @@ use crate::{
     components::Component,
     contract::{Contract, Sender},
     date::Date,
+    deposit::{self, Deduction},
     format::{PERCENT, euro, parse_amount, parse_percent},
     legal::{self, Charge, History, LimitedIndex, Part},
     modernization::{self, Calculation, Cap, Costs, Earlier, Heating},
@@ -34,10 +35,12 @@ pub enum Kind {
     Free,
     /// Zahlungserinnerung oder Mahnung zu offenen Mieten, siehe overdue.rs
     Reminder,
+    /// Abrechnung der Kaution nach dem Auszug, siehe deposit.rs
+    Deposit,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Graduated,
         Kind::Index,
         Kind::Comparable,
@@ -46,6 +49,7 @@ impl Kind {
         Kind::IndexAgreement,
         Kind::Free,
         Kind::Reminder,
+        Kind::Deposit,
     ];
 
     /// Aus der Adresse: staffel, index, vergleich, staffelvereinbarung, indexvereinbarung, frei
@@ -68,6 +72,7 @@ impl Kind {
             Self::Modernization => "modernisierung",
             Self::Free => "frei",
             Self::Reminder => "mahnung",
+            Self::Deposit => "kaution",
         }
     }
 
@@ -82,6 +87,7 @@ impl Kind {
             Self::Modernization => "modernization",
             Self::Free => "free",
             Self::Reminder => "reminder",
+            Self::Deposit => "deposit",
         }
     }
 
@@ -93,16 +99,16 @@ impl Kind {
             Self::Comparable => "comparable",
             Self::Modernization => "modernization",
             // Trägt nichts ein
-            Self::Free | Self::Reminder => "other",
+            Self::Free | Self::Reminder | Self::Deposit => "other",
         }
     }
 
     /// Ob die Art zur Vertragsart (standard, graduated, index) passt: bei einer Staffelmiete nur
     /// die Erinnerung an die nächste Stufe, bei einer Indexmiete nur die Anpassung, sonst die
     /// Vergleichsmiete, die Modernisierung und die Vereinbarungen einer Staffel- oder Indexmiete.
-    /// Ein freies Schreiben und eine Zahlungserinnerung gehen immer.
+    /// Ein Schreiben ohne neue Miete geht immer.
     pub fn allowed(self, term_kind: &str) -> bool {
-        if matches!(self, Self::Free | Self::Reminder) {
+        if !self.has_rent() {
             return true;
         }
         match term_kind {
@@ -143,6 +149,7 @@ impl Kind {
             Self::Modernization => "Modernisierung",
             Self::Free => "Freies Schreiben",
             Self::Reminder => "Zahlungserinnerung",
+            Self::Deposit => "Kautionsabrechnung",
         }
     }
 
@@ -165,6 +172,7 @@ impl Kind {
             Self::Modernization => "modernisierung.tex",
             Self::Free => "frei.tex",
             Self::Reminder => "mahnung.tex",
+            Self::Deposit => "kaution.tex",
         }
     }
 
@@ -189,12 +197,12 @@ impl Kind {
     /// Ob „Hinterlegen“ etwas in die Eingangskontrolle einträgt: nicht bei der Erinnerung an
     /// eine Stufe, die schon dort steht, und nicht ohne neue Miete
     pub fn records(self) -> bool {
-        !matches!(self, Self::Graduated | Self::Free | Self::Reminder)
+        self != Self::Graduated && self.has_rent()
     }
 
-    /// Mit neuer Miete: alle außer dem freien Schreiben und der Zahlungserinnerung
+    /// Mit neuer Miete: alle außer freiem Schreiben, Zahlungserinnerung und Kautionsabrechnung
     pub fn has_rent(self) -> bool {
-        !matches!(self, Self::Free | Self::Reminder)
+        !matches!(self, Self::Free | Self::Reminder | Self::Deposit)
     }
 }
 
@@ -328,6 +336,20 @@ pub struct Input {
     pub mahn_weiteres_betrag: String,
     /// "ja": mit Verzugszinsen
     pub mahn_zinsen: String,
+    // Kautionsabrechnung
+    /// "money", "pledge" oder "guarantee"
+    pub kaution_art: String,
+    pub kaution_betrag: String,
+    pub kaution_zinsen: String,
+    pub kaution_abzuege: Vec<Deduction>,
+    /// Vorläufig einbehaltener Betrag und wofür, leer = Betriebskosten
+    pub kaution_einbehalt: String,
+    pub kaution_einbehalt_grund: String,
+    /// Konto des Mieters für die Auszahlung
+    pub kaution_iban: String,
+    /// Rückgabe der Wohnung und Frist für eine Nachzahlung, Datum
+    pub kaution_rueckgabe: String,
+    pub kaution_frist: String,
 }
 
 impl Input {
@@ -354,6 +376,8 @@ impl Input {
             &mut self.mod_abschluss,
             &mut self.mahn_frist,
             &mut self.mahn_bezug,
+            &mut self.kaution_rueckgabe,
+            &mut self.kaution_frist,
         ] {
             if let Some(date) = Date::parse(field) {
                 *field = date.iso();
@@ -469,7 +493,8 @@ impl Input {
                 | Kind::IndexAgreement
                 | Kind::Modernization
                 | Kind::Free
-                | Kind::Reminder => {}
+                | Kind::Reminder
+                | Kind::Deposit => {}
             }
         }
         // Die Zusammensetzung kommt unten aus der Eingangskontrolle
@@ -533,6 +558,7 @@ impl Input {
                 input.gruss = default_closing(&contract.language).into();
             }
             Kind::Reminder => overdue::prefill(&mut input, contract),
+            Kind::Deposit => deposit::prefill(&mut input, contract),
             Kind::IndexAgreement => {
                 input.ab = month.add_months(1).iso_month();
                 // Ausgangswert: der zuletzt veröffentlichte Monat
@@ -796,6 +822,9 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     if kind == Kind::Reminder {
         return overdue::evaluate(check, input, contract, sender, date, contract_date);
     }
+    if kind == Kind::Deposit {
+        return deposit::evaluate(check, input, contract, sender, date, contract_date);
+    }
     let receipt = if !kind.needs_receipt() {
         None
     } else {
@@ -830,7 +859,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         Kind::Graduated | Kind::IndexAgreement => chosen,
         Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
         // Oben schon fertig
-        Kind::Free | Kind::Reminder => None,
+        Kind::Free | Kind::Reminder | Kind::Deposit => None,
         Kind::Index | Kind::Comparable | Kind::Modernization => receipt.map(|receipt| {
             let earliest = match kind {
                 Kind::Index => legal::index_effective(receipt),
@@ -1033,7 +1062,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             delayed,
             &mut context,
         ),
-        Kind::Free | Kind::Reminder => (None, String::new()),
+        Kind::Free | Kind::Reminder | Kind::Deposit => (None, String::new()),
     };
     let Some(new_base) = new_base else {
         return finish(check, None);
@@ -3047,7 +3076,7 @@ impl Draft {
                 entries.index_base = Date::parse_month(&input.index_alt_monat);
             }
             // Trägt nichts ein, siehe Kind::records
-            Kind::Free | Kind::Reminder => {}
+            Kind::Free | Kind::Reminder | Kind::Deposit => {}
             Kind::Graduated | Kind::Index | Kind::Comparable | Kind::Modernization => {
                 let scale = kind == Kind::Index;
                 let (parts, charges) = match &composed {
@@ -3092,7 +3121,7 @@ fn context_date(context: &Value) -> String {
 /// Beispieldaten zum Prüfen von Vorlagen und für die Tests
 pub mod sample {
     use super::*;
-    use crate::legal::Amount;
+    use crate::{deposit::Deposit, legal::Amount};
 
     pub fn contract() -> Contract {
         let d = |text| Date::parse(text).unwrap();
@@ -3149,6 +3178,12 @@ pub mod sample {
                 months: vec![(d("2026-11-01"), 38_000), (d("2026-12-01"), 88_000)],
                 base_rates: vec![(d("2026-01-01"), 127), (d("2026-07-01"), 152)],
                 ..Arrears::default()
+            },
+            deposit: Deposit {
+                kind: "account".into(),
+                received: 200_000,
+                interest: 2_340,
+                ..Deposit::default()
             },
         }
     }
@@ -3225,6 +3260,27 @@ pub mod sample {
                 inputs.push(input);
             }
         }
+        if kind == Kind::Deposit {
+            // Nachzahlung, Einbehalt mit IBAN und Bürgschaft
+            let mut owed = input(kind);
+            owed.kaution_betrag = "500,00".into();
+            inputs.push(owed);
+            let mut retained = input(kind);
+            retained.kaution_einbehalt = "200,00".into();
+            retained.kaution_iban = "DE02 1203 0000 0000 2020 51".into();
+            retained.kaution_rueckgabe = "2026-11-30".into();
+            inputs.push(retained);
+            for security in ["pledge", "guarantee"] {
+                for deductions in [true, false] {
+                    let mut input = input(kind);
+                    input.kaution_art = security.into();
+                    if !deductions {
+                        input.kaution_abzuege.clear();
+                    }
+                    inputs.push(input);
+                }
+            }
+        }
         if kind == Kind::Reminder {
             for stage in ["mahnung", "letzte"] {
                 let mut input = input(kind);
@@ -3246,7 +3302,7 @@ pub mod sample {
         input.klausel = "§ 4".into();
         input.anlagen = "Auszug aus dem Mietspiegel".into();
         match kind {
-            Kind::Graduated | Kind::Reminder => {}
+            Kind::Graduated | Kind::Reminder | Kind::Deposit => {}
             Kind::Index => {
                 input.index_alt = "117,4".into();
                 input.index_alt_monat = "2023-03".into();

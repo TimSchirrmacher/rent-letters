@@ -1,0 +1,75 @@
+<% extends "rahmen.en.tex" %>
+<# Statement of the rental deposit after moving out, in English. `kaution.art` is money, pledge
+   (pledged account of the tenant) or guarantee (surety or deposit insurance). #>
+<% block betreff %><< kaution.titel >><% endblock %>
+<% block inhalt %>
+<% set wir = absender.mehrere %>
+<% if kaution.ende %>
+your tenancy ended on << kaution.ende|datum >><% if kaution.rueckgabe %> and you handed over the flat on << kaution.rueckgabe|datum >><% endif %>.
+<% endif %>
+<% if kaution.art == "money" %>
+<< "Our" if wir else "My" >> statement of your rental deposit:
+<% elif kaution.abzuege %>
+The following claims against you are still open:
+<% else %>
+There are no further claims against you.
+<% endif %>
+<% if kaution.art == "money" or kaution.abzuege %>
+
+\begin{center}
+\begin{tabular}{@{}p{0.62\textwidth}r@{}}
+\toprule
+<% if kaution.art == "money" %>
+Deposit received & << kaution.eingezahlt|euro >> \\
+<% if kaution.zinsen %>
+Interest & << kaution.zinsen|euro >> \\
+<% endif %>
+<% endif %>
+<% for abzug in kaution.abzuege %>
+<< abzug.text >> & <% if kaution.art == "money" %>$-$<% endif %><< abzug.betrag|euro >> \\
+<% endfor %>
+<% if kaution.einbehalt %>
+Provisionally retained & $-$<< kaution.einbehalt|euro >> \\
+<% endif %>
+\midrule
+<% if kaution.nachzahlung %>
+Amount payable by you & \textbf{<< kaution.nachzahlung|euro >>} \\
+<% else %>
+Refund & \textbf{<< kaution.auszahlung|euro >>} \\
+<% endif %>
+\bottomrule
+\end{tabular}
+\end{center}
+<% endif %>
+<% if kaution.einbehalt %>
+
+
+<< "We retain" if wir else "I retain" >> this amount<% if kaution.einbehalt_grund %>: << kaution.einbehalt_grund >><% else %> until the service charges for your last year have been settled<% endif %>. You will then receive a separate statement.
+<% endif %>
+<% if kaution.nachzahlung %>
+
+
+Please transfer << kaution.nachzahlung|euro >> by \textbf{<< kaution.frist|datum >>}<% if absender.iban %> to the account with IBAN \mbox{<< absender.iban >>}<% endif %>.
+<% elif kaution.auszahlung %>
+
+
+<% if kaution.iban %>
+<< "We" if wir else "I" >> will transfer the refund to your account with IBAN \mbox{<< kaution.iban >>} within the next few days.
+<% else %>
+Please let << "us" if wir else "me" >> know your bank details so that << "we" if wir else "I" >> can transfer the refund.
+<% endif %>
+<% endif %>
+<% if kaution.art == "guarantee" and not kaution.nachzahlung %>
+
+
+<< "We" if wir else "I" >> make no further claims under the guarantee. The certificate is returned to you with this letter.
+<% elif kaution.art == "pledge" and not kaution.nachzahlung %>
+
+
+The pledged balance is hereby released.
+<% elif kaution.art != "money" %>
+
+
+The security will be returned after payment.
+<% endif %>
+<% endblock %>

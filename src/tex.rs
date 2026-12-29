@@ -2,7 +2,7 @@
 
 use common::tex::Template;
 
-pub static TEMPLATES: [Template; 18] = [
+pub static TEMPLATES: [Template; 20] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -49,6 +49,11 @@ pub static TEMPLATES: [Template; 18] = [
         source: include_str!("../vorlagen/mahnung.tex"),
     },
     Template {
+        name: "kaution.tex",
+        description: "Abrechnung der Kaution nach dem Auszug mit Zinsen, Abzügen und Einbehalt",
+        source: include_str!("../vorlagen/kaution.tex"),
+    },
+    Template {
         name: "rahmen.en.tex",
         description: "Englisch: Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
         source: include_str!("../vorlagen/rahmen.en.tex"),
@@ -92,5 +97,10 @@ pub static TEMPLATES: [Template; 18] = [
         name: "mahnung.en.tex",
         description: "Englisch: Zahlungserinnerung und Mahnung zu offenen Mieten, auf Wunsch mit Verzugszinsen (§ 288 BGB)",
         source: include_str!("../vorlagen/mahnung.en.tex"),
+    },
+    Template {
+        name: "kaution.en.tex",
+        description: "Englisch: Abrechnung der Kaution nach dem Auszug mit Zinsen, Abzügen und Einbehalt",
+        source: include_str!("../vorlagen/kaution.en.tex"),
     },
 ];

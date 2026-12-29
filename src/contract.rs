@@ -7,6 +7,7 @@ use tokio_postgres::GenericClient;
 use crate::{
     components::UnitPart,
     date::Date,
+    deposit::{self, Deposit},
     legal::{Amount, History, Part, Term},
     modernization::Earlier,
     overdue::{self, Arrears},
@@ -57,6 +58,8 @@ pub struct Contract {
     pub reduced_cap: Option<bool>,
     /// Rückstand laut Eingangskontrolle, für die Zahlungserinnerung
     pub arrears: Arrears,
+    /// Kaution laut Eingangskontrolle, für ihre Abrechnung
+    pub deposit: Deposit,
     /// Schreiben, das gerade bearbeitet wird. Es zählt nicht als frühere Erhöhung.
     pub letter_id: Option<i32>,
 }
@@ -521,6 +524,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         // Ebenso vor der Migration 0008 von properties
         reduced_cap: row.get(17),
         arrears: overdue::load(db, id).await?,
+        deposit: deposit::load(db, id).await?,
         letter_id: None,
         addressees: match unit_id {
             Some(unit) => addressees(db, unit, row.get(1)).await?,

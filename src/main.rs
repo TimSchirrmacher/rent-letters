@@ -1,5 +1,6 @@
 mod auto;
 mod contract;
+mod deposit;
 mod due;
 mod form;
 mod mail;
@@ -36,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_pending.sql"),
     include_str!("../migrations/0012_mail_returned.sql"),
     include_str!("../migrations/0013_reminder.sql"),
+    include_str!("../migrations/0014_deposit.sql"),
 ];
 
 fn main() -> ExitCode {

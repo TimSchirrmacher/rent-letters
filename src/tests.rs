@@ -74,6 +74,13 @@ impl Service {
         self.browser.submit(&form).await.ok()
     }
 
+    /// Wie `press`, mit dem Wert eines Knopfs
+    async fn act(&self, form: &Form, action: &str) -> Page {
+        let mut form = form.clone();
+        form.fields.push(("aktion".into(), action.into()));
+        self.browser.submit(&form).await.ok()
+    }
+
     /// Erzeugt das Schreiben und öffnet seine Seite
     async fn write(&self, form: &Form) -> Page {
         let mut form = form.clone();
@@ -857,6 +864,98 @@ async fn reminds_without_known_arrears() {
     s.write(&form)
         .await
         .shows("Zahlungserinnerung: 250,00 € bis");
+}
+
+/// Sara Winter (4) ist ausgezogen, 1.440 € Kaution und 21,60 € Zinsen sind da
+#[tokio::test]
+async fn settles_a_deposit() {
+    let s = open_with(TestDb::with_sample_data(), latex::real_builder().await).await;
+    s.db.run(
+        "INSERT INTO rent_check.deposit_entries (contract_id, booked_on, kind, amount, note)
+         VALUES (4, current_date - 5, 'deduction', 40, 'Schlüssel'),
+                (4, current_date - 5, 'payout', 100, ''), (4, current_date - 4, 'payout', 200, '')",
+    );
+    let balance = "SELECT trim_scale(sum(CASE WHEN kind IN ('payment', 'interest') THEN amount
+                                              ELSE -amount END))::text
+                   FROM rent_check.deposit_entries WHERE contract_id = 4";
+    let path = new_letter(4, "kaution");
+    let page = s.browser.get(&path).await.ok();
+    page.hides("Sollmieten in der Eingangskontrolle");
+    let mut form = page.form(&path);
+    assert_eq!(
+        (form.get("kaution_betrag"), form.get("kaution_zinsen")),
+        ("1440,00", "21,60")
+    );
+    let texts = |form: &Form| values(form, "abzug_text");
+    assert_eq!(texts(&form), ["Schlüssel", "Bereits ausgezahlt"]);
+    assert_eq!(values(&form, "abzug_betrag"), ["40,00", "300,00"]);
+    // Neue Zeile ohne JavaScript, dann wieder entfernen
+    let page = s.act(&form, "abzug-neu").await;
+    assert_eq!(
+        texts(&page.form(&path)),
+        ["Schlüssel", "Bereits ausgezahlt", ""]
+    );
+    form.fields.push(("abzug_text".into(), String::new()));
+    form.fields.push(("abzug_betrag".into(), "90".into()));
+    s.press(&form, "Prüfen")
+        .await
+        .shows("Bei einem Abzug fehlt, wofür er ist.");
+    let page = s.act(&form, "abzug-entfernen-2").await;
+    let mut form = page.form(&path);
+    assert_eq!(texts(&form).len(), 2);
+    form.fields
+        .push(("abzug_text".into(), "Loch in der Tür & Zarge".into()));
+    form.fields.push(("abzug_betrag".into(), "121,60".into()));
+    form.set("kaution_einbehalt", "1500");
+    s.press(&form, "Prüfen")
+        .await
+        .shows("was nach den Abzügen übrig ist: 1.000,00 €");
+    form.set("kaution_einbehalt", "150");
+    s.press(&form, "Prüfen").await.shows("Auszahlung 850,00 €");
+    assert_eq!(s.db.get::<String>(balance), "1121.6");
+    let page = s.write(&form).await;
+    page.shows("Auszahlung 850,00 €").hides("hinterlegen");
+    let tex = s.tex(1).await;
+    assert!(tex.contains("Abrechnung Ihrer Kaution") && tex.contains("Tür \\& Zarge"));
+    // Nur der neue Abzug kommt dazu, von Hand Eingetragenes zählt nicht doppelt
+    assert_eq!(s.db.get::<String>(balance), "1000");
+    let row = s.browser.get(START).await.ok().row("Sara Winter");
+    assert!(
+        row[1].starts_with("Kautionsabrechnung Auszahlung 850,00 €"),
+        "{row:?}"
+    );
+
+    // Geändert ersetzt es seinen Abzug, gelöscht nimmt es ihn mit
+    let edit = "/objekte/schreiben/1/bearbeiten";
+    let mut form = s.browser.get(edit).await.ok().form(edit);
+    let last = form
+        .fields
+        .iter_mut()
+        .rfind(|(name, _)| name == "abzug_betrag");
+    last.unwrap().1 = "200".into();
+    form.set("sprache", "en").press("Neu erzeugen");
+    s.browser.follow(&s.browser.submit(&form).await).await.ok();
+    assert!(s.tex(1).await.contains("Statement of your rental deposit"));
+    assert_eq!(s.db.get::<String>(balance), "921.6");
+    let page = s.browser.get("/objekte/schreiben/1").await.ok();
+    let mut form = page.form("/objekte/schreiben/1/loeschen");
+    form.check("bestaetigt", "ja");
+    s.browser.submit(&form).await.redirect();
+    assert_eq!(s.db.get::<String>(balance), "1121.6");
+}
+
+#[tokio::test]
+async fn settles_a_deposit_nobody_recorded() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.db.run("DROP TABLE rent_check.deposits, rent_check.deposit_entries CASCADE");
+    let path = new_letter(4, "kaution");
+    let mut form = s.browser.get(&path).await.ok().form(&path);
+    s.press(&form, "Prüfen").await.shows("Eingezahlte Kaution");
+    form.set("kaution_betrag", "300");
+    form.fields
+        .push(("abzug_text".into(), "Offene Miete".into()));
+    form.fields.push(("abzug_betrag".into(), "500".into()));
+    s.write(&form).await.shows("Nachzahlung 200,00 €");
 }
 
 #[tokio::test]
