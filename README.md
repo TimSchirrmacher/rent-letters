@@ -158,6 +158,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.29.0 (2026-12-29)
+
+- Neue Art „Zahlungserinnerung“ in drei Stufen bis zur letzten Mahnung, vorbelegt mit den offenen Monaten aus der Eingangskontrolle, auf Wunsch mit Verzugszinsen (§ 288 BGB); Vorlagen mahnung.tex und mahnung.en.tex
+
 ### 0.28.2 (2026-12-29)
 
 - Für verkaufte Objekte gibt es keine Erinnerungen an Mietanpassungen mehr
