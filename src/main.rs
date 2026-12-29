@@ -4,6 +4,7 @@ mod due;
 mod form;
 mod mail;
 mod modernization;
+mod overdue;
 mod pages;
 mod pending;
 mod rent;
@@ -34,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_repeat.sql"),
     include_str!("../migrations/0011_pending.sql"),
     include_str!("../migrations/0012_mail_returned.sql"),
+    include_str!("../migrations/0013_reminder.sql"),
 ];
 
 fn main() -> ExitCode {

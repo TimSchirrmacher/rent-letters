@@ -12,6 +12,7 @@ use tokio_postgres::GenericClient;
 use crate::{
     contract::Sender,
     form::Kind,
+    overdue,
     pages::Letter,
     web::{AppError, Shared},
 };
@@ -40,6 +41,10 @@ pub fn draft(letter: &Letter, sender: &Sender, to: &[String]) -> MailForm {
     let subject = match letter.kind {
         Kind::Free if !letter.inputs.betreff.trim().is_empty() => {
             letter.inputs.betreff.trim().to_owned()
+        }
+        Kind::Reminder => {
+            let title = overdue::stage_label(&letter.inputs.mahn_stufe, letter.inputs.language());
+            format!("{title}{}{date}", if english { ", " } else { " vom " })
         }
         kind if english => format!("{}, {date}", title(kind, true)),
         kind => format!("{} vom {date}", title(kind, false)),
@@ -102,13 +107,13 @@ fn title(kind: Kind, english: bool) -> &'static str {
         (Kind::Modernization, false) => "Mieterhöhung nach Modernisierung",
         (Kind::GraduatedAgreement, false) => "Vereinbarung einer Staffelmiete",
         (Kind::IndexAgreement, false) => "Vereinbarung einer Indexmiete",
-        (Kind::Free, false) => "Schreiben",
+        (Kind::Free | Kind::Reminder, false) => "Schreiben",
         (Kind::Graduated, true) => "Reminder of the next rent step",
         (Kind::Index, true) => "Adjustment of the index-linked rent",
         (Kind::Comparable, true) => "Rent increase to the local comparative rent",
         (Kind::Modernization, true) => "Rent increase after modernisation",
         (Kind::GraduatedAgreement, true) => "Agreement on a graduated rent",
         (Kind::IndexAgreement, true) => "Agreement on an index-linked rent",
-        (Kind::Free, true) => "Letter",
+        (Kind::Free | Kind::Reminder, true) => "Letter",
     }
 }

@@ -16,6 +16,7 @@ Sieben Arten, jede mit eigener LaTeX-Vorlage:
 - **Staffelvereinbarung** (§ 557a BGB): Vorschlag, einen normalen Mietvertrag einvernehmlich in eine Staffelmiete zu überführen. Anschreiben mit den Stufen und der Nachtrag zum Mietvertrag in zwei Ausfertigungen zum Unterschreiben. Jede Stufe muss mindestens ein Jahr gelten; optional mit Ende („Staffel bis“), danach gilt wieder der normale Vertrag.
 - **Indexvereinbarung** (§ 557b BGB): ebenso für eine Indexmiete, mit Basisjahr und Ausgangswert des Verbraucherpreisindex. Die erste Anpassung geht frühestens ein Jahr nach der letzten Änderung der Miete.
 - **Freies Schreiben**: bei jedem Mietverhältnis, unabhängig von der Vertragsart, z. B. eine Ankündigung von Handwerkern. Absender, Empfänger, Anrede und Mietsache sind wie bei den anderen vorbelegt; eingetragen werden Ort (vorbelegt der Ort des Absenders), Datum, Betreff, Text und Grußformel (vorbelegt „Mit freundlichen Grüßen“, englisch „Yours sincerely“), optional Anlagen. Im Text trennen Leerzeilen Absätze, Zeilen mit „- “ werden zur Aufzählung; alle Sonderzeichen werden für LaTeX maskiert. Keine Fristen, kein Hinterlegen; gespeichert wird der Monat des Schreibens ohne Beträge.
+- **Zahlungserinnerung** (`art=mahnung`): bei jedem Mietverhältnis, auch nach dem Auszug, in drei Stufen: Zahlungserinnerung, Mahnung und letzte Mahnung. Vorbelegt sind die offenen Monate und der übrige Rückstand aus rent-check (`rent_check.arrears`, `rent_check.arrear_months`) und eine Zahlungsfrist von zehn Tagen. Ist zu einem dieser Monate schon ein Schreiben verschickt, schlägt das Formular die nächste Stufe mit Bezug darauf vor. Auf Wunsch mit Verzugszinsen: fünf Prozentpunkte über dem Basiszinssatz (§ 288 Abs. 1 BGB, `indices.base_rates` von index-sync), taggenau je Monat ab dem Tag nach der Fälligkeit (§ 286 Abs. 2 Nr. 1 BGB). Reicht der Rückstand für eine fristlose Kündigung, steht das im Formular, nicht im Schreiben. Von selbst entsteht oder verschickt sich keine Mahnung.
 
 Vertragsart und Fristen: Je Mietverhältnis steht in rent-check die Vertragsart mit Zeitraum (normal, Staffel- oder Indexmiete). Danach richtet sich, was erlaubt ist: Während einer Staffel gibt es keine Erhöhung nach §§ 558 bis 559b, während einer Indexmiete keine Vergleichsmiete. Fehlt die Angabe, schätzt der Service sie aus den Anlässen der Sollmieten und warnt nur. Übersicht und Formular zeigen die Vertragsart und, wenn keine Änderung vereinbart ist, die nächste rechtliche Möglichkeit, z. B. „Vergleichsmiete: Verlangen ab 01.06.2027, wirksam ab 09/2027“ oder „Indexanpassung: Erklärung ab …“, nach einer Staffel ab ihrem Ende (`src/legal.rs`, Kopie in properties).
 
@@ -69,7 +70,7 @@ Der Service läuft als User 65532 und braucht Schreibrechte; im Stack setzt sie 
 
 ## Vorlagen
 
-Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, `modernisierung.tex`, `frei.tex`, die den Rahmen erweitern. Jede gibt es auch auf Englisch (`rahmen.en.tex`, `index.en.tex`, …, erweitern `rahmen.en.tex`). Welche Sprache ein Schreiben hat, kommt aus dem Mietverhältnis in [rent-check](https://github.com/TimSchirrmacher/rent-check) (`contracts.language`, `de` oder `en`) und lässt sich im Formular ändern; dazu passen Anrede, Mietsache und die Zeilen der Vergleichswohnungen. Anrede und Mietsache des letzten Schreibens werden nur bei gleicher Sprache übernommen. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
+Mitgeliefert in [vorlagen/](vorlagen): `rahmen.tex` (Briefbogen mit Absender, Anschrift, Betreff, Gruß, Fußzeile mit Bankverbindung) und je Art `staffel.tex`, `index.tex`, `vergleich.tex`, `staffelvereinbarung.tex`, `indexvereinbarung.tex`, `modernisierung.tex`, `frei.tex`, `mahnung.tex`, die den Rahmen erweitern. Jede gibt es auch auf Englisch (`rahmen.en.tex`, `index.en.tex`, …, erweitern `rahmen.en.tex`). Welche Sprache ein Schreiben hat, kommt aus dem Mietverhältnis in [rent-check](https://github.com/TimSchirrmacher/rent-check) (`contracts.language`, `de` oder `en`) und lässt sich im Formular ändern; dazu passen Anrede, Mietsache und die Zeilen der Vergleichswohnungen. Anrede und Mietsache des letzten Schreibens werden nur bei gleicher Sprache übernommen. Unter „Vorlagen“ lassen sie sich herunterladen, ändern und wieder hochladen. Vor dem Speichern wird jedes betroffene Schreiben mit Beispieldaten gebaut; nur wenn das klappt, gilt die eigene Fassung. „Zur mitgelieferten zurück“ löscht sie wieder.
 
 Syntax ([minijinja](https://docs.rs/minijinja) mit eigenen Klammern, damit sie sich nicht mit LaTeX beißen):
 
@@ -102,11 +103,15 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 
 | Variable | Inhalt |
 |---|---|
-| `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung`, `indexvereinbarung`, `modernisierung` oder `frei` |
+| `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung`, `indexvereinbarung`, `modernisierung`, `frei` oder `mahnung` |
 | `datum`, `zugang`, `ab` | Datum des Schreibens, Zugang beim Mieter, erster Tag der neuen Miete |
 | `ort` | Ort vor dem Datum: beim freien Schreiben aus dem Formular, sonst der Ort des Absenders |
 | `empfaenger`, `anrede`, `mietsache` | wie im Formular; `mietsache` steht unter dem Betreff und kann beim freien Schreiben leer sein |
 | `betreff`, `freitext`, `gruss` | freies Schreiben: Betreff, Text (mit Filter `text`) und Grußformel. Es gibt dort kein `miete` |
+| `mahnung.stufe`, `.titel`, `.bezug`, `.frist` | Zahlungserinnerung: `erinnerung`, `mahnung` oder `letzte`, der Betreff, das Datum des früheren Schreibens (oder leer) und die Zahlungsfrist. Auch hier gibt es kein `miete` |
+| `mahnung.monate[]` | je offenem Monat `monat`, `faellig`, `miete`, `offen` und `zinsen` |
+| `mahnung.weiteres.text`, `.betrag` | außerdem offener Betrag, sonst leer |
+| `mahnung.summe`, `.mit_zinsen`, `.zinsen`, `.gesamt` | offene Beträge zusammen, ob Zinsen verlangt sind, die Zinsen und alles zusammen |
 | `vertrag_vom`, `klausel`, `zusatz`, `anlagen` | optional; `anlagen` ist eine Liste. `vertrag_vom` und `klausel` schlägt das Formular aus den Angaben des Mietverhältnisses in rent-check vor |
 | `mieter`, `einheit`, `objekt` | aus Eingangskontrolle und Stammdaten |
 | `letzte_aenderung` | seit wann die Kaltmiete unverändert ist |

@@ -2,7 +2,7 @@
 
 use common::tex::Template;
 
-pub static TEMPLATES: [Template; 16] = [
+pub static TEMPLATES: [Template; 18] = [
     Template {
         name: "rahmen.tex",
         description: "Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
@@ -44,6 +44,11 @@ pub static TEMPLATES: [Template; 16] = [
         source: include_str!("../vorlagen/frei.tex"),
     },
     Template {
+        name: "mahnung.tex",
+        description: "Zahlungserinnerung und Mahnung zu offenen Mieten, auf Wunsch mit Verzugszinsen (§ 288 BGB)",
+        source: include_str!("../vorlagen/mahnung.tex"),
+    },
+    Template {
         name: "rahmen.en.tex",
         description: "Englisch: Briefbogen aller Schreiben: Absender, Anschrift, Datum, Betreff, Gruß und Fußzeile",
         source: include_str!("../vorlagen/rahmen.en.tex"),
@@ -82,5 +87,10 @@ pub static TEMPLATES: [Template; 16] = [
         name: "frei.en.tex",
         description: "Englisch: Freies Schreiben mit eigenem Betreff, Text und Gruß, für jedes Mietverhältnis",
         source: include_str!("../vorlagen/frei.en.tex"),
+    },
+    Template {
+        name: "mahnung.en.tex",
+        description: "Englisch: Zahlungserinnerung und Mahnung zu offenen Mieten, auf Wunsch mit Verzugszinsen (§ 288 BGB)",
+        source: include_str!("../vorlagen/mahnung.en.tex"),
     },
 ];

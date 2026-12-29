@@ -22,7 +22,7 @@ use crate::{
     form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
     mail::{self, MailForm, Summary},
-    rent,
+    overdue, rent,
     session::encode,
     steps, store,
     tex::TEMPLATES,
@@ -342,7 +342,7 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                 posted_on: letter.posted_on.map(|d| d.to_string()).unwrap_or_default(),
                 reminder: letter.kind == Kind::Graduated,
                 free: !letter.kind.has_rent(),
-                subject: letter.inputs.betreff.trim().to_owned(),
+                subject: subject(letter.kind, &letter.inputs),
                 automatic: letter.automatic,
                 send_by: letter
                     .send_by
@@ -542,6 +542,19 @@ struct FormPage {
     blocked_until: String,
     /// Seit wann Mietrecht II gilt, leer: noch nicht in Kraft
     reform: String,
+    /// Der Rückstand reicht für eine fristlose Kündigung, leer = nein
+    termination: String,
+    /// Ohne Rückstand in der Eingangskontrolle
+    no_arrears: bool,
+}
+
+/// Betreff eines freien Schreibens, bei einer Mahnung Stufe, Betrag und Frist
+fn subject(kind: Kind, input: &Input) -> String {
+    if kind == Kind::Reminder {
+        overdue::summary(input)
+    } else {
+        input.betreff.trim().to_owned()
+    }
 }
 
 struct StepOption {
@@ -770,6 +783,8 @@ fn form_page(
             .reform
             .map(|since| since.to_string())
             .unwrap_or_default(),
+        termination: contract.arrears.termination.clone(),
+        no_arrears: contract.arrears.total == 0,
         comparables,
         limits,
         action,
@@ -847,6 +862,13 @@ async fn new_form(State(state): State<Shared>, Query(query): Query<NewQuery>) ->
         })
         .map(|letter| (letter.kind, &letter.inputs));
     let mut input = Input::prefill(kind, &contract, last, last_same_kind);
+    if let Some(earlier) = previous
+        .iter()
+        .find(|letter| kind == Kind::Reminder && letter.kind == kind)
+    {
+        let sent = !earlier.mailed_on.is_empty() || earlier.posted_on.is_some();
+        overdue::escalate(&mut input, &earlier.inputs, sent);
+    }
     let sender = contract::sender(&**db).await?;
     if kind == Kind::Free {
         input.ort = sender.city.trim().to_owned();
@@ -981,7 +1003,7 @@ fn send_by(kind: Kind, input: &Input, effective: Date) -> Option<Date> {
     match kind {
         Kind::Index | Kind::Comparable | Kind::Modernization => Date::parse(&input.zugang),
         Kind::Graduated => Some(effective.add_months(-1)),
-        Kind::GraduatedAgreement | Kind::IndexAgreement | Kind::Free => None,
+        Kind::GraduatedAgreement | Kind::IndexAgreement | Kind::Free | Kind::Reminder => None,
     }
 }
 
@@ -1518,7 +1540,7 @@ async fn letter_view(
         updated: letter.updated,
         agreement: letter.kind.is_agreement(),
         free: !letter.kind.has_rent(),
-        subject: letter.inputs.betreff.trim().to_owned(),
+        subject: subject(letter.kind, &letter.inputs),
         steps: steps::parse(&letter.inputs.stufen)
             .unwrap_or_default()
             .into_iter()

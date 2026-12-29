@@ -9,6 +9,7 @@ use crate::{
     date::Date,
     legal::{Amount, History, Part, Term},
     modernization::Earlier,
+    overdue::{self, Arrears},
     rent::{self, Stored},
     vpi::{self, Vpi},
     web::AppError,
@@ -54,6 +55,8 @@ pub struct Contract {
     /// Das Objekt liegt in einem Gebiet mit gesenkter Kappungsgrenze (Verordnung nach § 558
     /// Abs. 3 BGB), None: in den Stammdaten nicht angegeben
     pub reduced_cap: Option<bool>,
+    /// Rückstand laut Eingangskontrolle, für die Zahlungserinnerung
+    pub arrears: Arrears,
     /// Schreiben, das gerade bearbeitet wird. Es zählt nicht als frühere Erhöhung.
     pub letter_id: Option<i32>,
 }
@@ -517,6 +520,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         reform: reform(db).await?,
         // Ebenso vor der Migration 0008 von properties
         reduced_cap: row.get(17),
+        arrears: overdue::load(db, id).await?,
         letter_id: None,
         addressees: match unit_id {
             Some(unit) => addressees(db, unit, row.get(1)).await?,

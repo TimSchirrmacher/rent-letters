@@ -1,0 +1,50 @@
+<% extends "rahmen.en.tex" %>
+<# Payment reminder, demand and final demand for overdue rent, in English. `mahnung.stufe` is
+   erinnerung, mahnung or letzte. #>
+<% block betreff %><< mahnung.titel >><% endblock %>
+<% block inhalt %>
+<% set wir = absender.mehrere %>
+<% if mahnung.stufe == "erinnerung" %>
+this has surely just slipped your attention: << "we have" if wir else "I have" >> not yet received the following amount.
+<% elif mahnung.stufe == "mahnung" %>
+<% if mahnung.bezug %>since << "our" if wir else "my" >> letter dated << mahnung.bezug|datum >>, the arrears have not been settled in full.<% else %>the following amount is overdue.<% endif %> You are therefore in default of payment.
+<% else %>
+<% if mahnung.bezug %>even after << "our" if wir else "my" >> letter dated << mahnung.bezug|datum >>, the arrears have not been settled.<% else %>the following amount is overdue.<% endif %> You are therefore still in default of payment.
+<% endif %>
+
+
+\begin{center}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+ & due on & Rent & Outstanding \\
+\midrule
+<% for posten in mahnung.monate %>
+<< posten.monat|monat >> & << posten.faellig|datum >> & << posten.miete|euro >> & << posten.offen|euro >> \\
+<% endfor %>
+<% if mahnung.weiteres %>
+<< mahnung.weiteres.text >> & & & << mahnung.weiteres.betrag|euro >> \\
+<% endif %>
+<% if mahnung.mit_zinsen %>
+Default interest until << datum|datum >> & & & << mahnung.zinsen|euro >> \\
+<% endif %>
+\midrule
+Amount payable & & & \textbf{<< mahnung.gesamt|euro >>} \\
+\bottomrule
+\end{tabular}
+\end{center}
+<% if mahnung.mit_zinsen %>
+
+Default interest is five percentage points above the base rate (Section~288(1) of the German Civil Code, BGB), calculated from the day after the due date. Further interest accrues until payment.
+<% endif %>
+
+Please transfer << mahnung.gesamt|euro >> by \textbf{<< mahnung.frist|datum >>}<% if absender.iban %> to the account with IBAN << absender.iban >><% endif %>.<% if mahnung.stufe != "letzte" %> If your payment has crossed with this letter, please disregard it.<% endif %>
+<% if mahnung.stufe == "erinnerung" %>
+
+
+If you are unable to pay at the moment, please contact << "us" if wir else "me" >> so that we can find a solution.
+<% elif mahnung.stufe == "letzte" %>
+
+
+If the amount is not received by then, << "we" if wir else "I" >> will take legal action without further notice. Default of payment may also entitle the landlord to terminate the lease, even without notice (Sections 543(2) no.~3 and 573(2) no.~1 BGB).
+<% endif %>
+<% endblock %>

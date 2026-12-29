@@ -10,6 +10,7 @@ use crate::{
     format::{PERCENT, euro, parse_amount, parse_percent},
     legal::{self, Charge, History, LimitedIndex, Part},
     modernization::{self, Calculation, Cap, Costs, Earlier, Heating},
+    overdue::{self, Arrears},
     rent::{self, Rent, carried_parts},
     steps::{self, Step},
     vpi::Vpi,
@@ -31,10 +32,12 @@ pub enum Kind {
     Modernization,
     /// Freies Schreiben an den Mieter mit eigenem Betreff und Text, ohne Miete
     Free,
+    /// Zahlungserinnerung oder Mahnung zu offenen Mieten, siehe overdue.rs
+    Reminder,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Graduated,
         Kind::Index,
         Kind::Comparable,
@@ -42,6 +45,7 @@ impl Kind {
         Kind::GraduatedAgreement,
         Kind::IndexAgreement,
         Kind::Free,
+        Kind::Reminder,
     ];
 
     /// Aus der Adresse: staffel, index, vergleich, staffelvereinbarung, indexvereinbarung, frei
@@ -63,6 +67,7 @@ impl Kind {
             Self::IndexAgreement => "indexvereinbarung",
             Self::Modernization => "modernisierung",
             Self::Free => "frei",
+            Self::Reminder => "mahnung",
         }
     }
 
@@ -76,6 +81,7 @@ impl Kind {
             Self::IndexAgreement => "index_agreement",
             Self::Modernization => "modernization",
             Self::Free => "free",
+            Self::Reminder => "reminder",
         }
     }
 
@@ -86,17 +92,17 @@ impl Kind {
             Self::Index | Self::IndexAgreement => "index",
             Self::Comparable => "comparable",
             Self::Modernization => "modernization",
-            // Ein freies Schreiben trägt nichts ein
-            Self::Free => "other",
+            // Trägt nichts ein
+            Self::Free | Self::Reminder => "other",
         }
     }
 
     /// Ob die Art zur Vertragsart (standard, graduated, index) passt: bei einer Staffelmiete nur
     /// die Erinnerung an die nächste Stufe, bei einer Indexmiete nur die Anpassung, sonst die
     /// Vergleichsmiete, die Modernisierung und die Vereinbarungen einer Staffel- oder Indexmiete.
-    /// Ein freies Schreiben geht immer.
+    /// Ein freies Schreiben und eine Zahlungserinnerung gehen immer.
     pub fn allowed(self, term_kind: &str) -> bool {
-        if self == Self::Free {
+        if matches!(self, Self::Free | Self::Reminder) {
             return true;
         }
         match term_kind {
@@ -136,6 +142,7 @@ impl Kind {
             Self::IndexAgreement => "Indexvereinbarung",
             Self::Modernization => "Modernisierung",
             Self::Free => "Freies Schreiben",
+            Self::Reminder => "Zahlungserinnerung",
         }
     }
 
@@ -157,6 +164,7 @@ impl Kind {
             Self::IndexAgreement => "indexvereinbarung.tex",
             Self::Modernization => "modernisierung.tex",
             Self::Free => "frei.tex",
+            Self::Reminder => "mahnung.tex",
         }
     }
 
@@ -179,14 +187,14 @@ impl Kind {
     }
 
     /// Ob „Hinterlegen“ etwas in die Eingangskontrolle einträgt: nicht bei der Erinnerung an
-    /// eine Stufe, die schon dort steht, und nicht bei einem freien Schreiben
+    /// eine Stufe, die schon dort steht, und nicht ohne neue Miete
     pub fn records(self) -> bool {
-        !matches!(self, Self::Graduated | Self::Free)
+        !matches!(self, Self::Graduated | Self::Free | Self::Reminder)
     }
 
-    /// Mit Miete: alle außer dem freien Schreiben
+    /// Mit neuer Miete: alle außer dem freien Schreiben und der Zahlungserinnerung
     pub fn has_rent(self) -> bool {
-        self != Self::Free
+        !matches!(self, Self::Free | Self::Reminder)
     }
 }
 
@@ -308,6 +316,18 @@ pub struct Input {
     pub freitext: String,
     /// Grußformel, leer = „Mit freundlichen Grüßen“
     pub gruss: String,
+    // Zahlungserinnerung, die offenen Monate stehen in `stufen`
+    /// "erinnerung", "mahnung" oder "letzte"
+    pub mahn_stufe: String,
+    /// Zahlungsfrist, Datum
+    pub mahn_frist: String,
+    /// Datum des früheren Schreibens zu demselben Rückstand, optional
+    pub mahn_bezug: String,
+    /// Offener Betrag außer den Monatsmieten und wofür
+    pub mahn_weiteres: String,
+    pub mahn_weiteres_betrag: String,
+    /// "ja": mit Verzugszinsen
+    pub mahn_zinsen: String,
 }
 
 impl Input {
@@ -332,6 +352,8 @@ impl Input {
             &mut self.gutachten_vom,
             &mut self.auskunft_vom,
             &mut self.mod_abschluss,
+            &mut self.mahn_frist,
+            &mut self.mahn_bezug,
         ] {
             if let Some(date) = Date::parse(field) {
                 *field = date.iso();
@@ -446,7 +468,8 @@ impl Input {
                 | Kind::GraduatedAgreement
                 | Kind::IndexAgreement
                 | Kind::Modernization
-                | Kind::Free => {}
+                | Kind::Free
+                | Kind::Reminder => {}
             }
         }
         // Die Zusammensetzung kommt unten aus der Eingangskontrolle
@@ -509,6 +532,7 @@ impl Input {
             Kind::Free => {
                 input.gruss = default_closing(&contract.language).into();
             }
+            Kind::Reminder => overdue::prefill(&mut input, contract),
             Kind::IndexAgreement => {
                 input.ab = month.add_months(1).iso_month();
                 // Ausgangswert: der zuletzt veröffentlichte Monat
@@ -619,8 +643,8 @@ pub struct Draft {
     pub context: Value,
 }
 
-struct Check {
-    errors: Vec<String>,
+pub(crate) struct Check {
+    pub(crate) errors: Vec<String>,
     warnings: Vec<String>,
     facts: Vec<(String, String)>,
     composition: Vec<(String, String, String)>,
@@ -628,19 +652,19 @@ struct Check {
 }
 
 impl Check {
-    fn error(&mut self, message: impl Into<String>) {
+    pub(crate) fn error(&mut self, message: impl Into<String>) {
         self.errors.push(message.into());
     }
 
-    fn warn(&mut self, message: impl Into<String>) {
+    pub(crate) fn warn(&mut self, message: impl Into<String>) {
         self.warnings.push(message.into());
     }
 
-    fn fact(&mut self, label: &str, value: impl Into<String>) {
+    pub(crate) fn fact(&mut self, label: &str, value: impl Into<String>) {
         self.facts.push((label.to_owned(), value.into()));
     }
 
-    fn date(&mut self, value: &str, label: &str, required: bool) -> Option<Date> {
+    pub(crate) fn date(&mut self, value: &str, label: &str, required: bool) -> Option<Date> {
         if value.trim().is_empty() {
             if required {
                 self.error(format!("{label} fehlt."));
@@ -657,7 +681,7 @@ impl Check {
         date
     }
 
-    fn month(&mut self, value: &str, label: &str, required: bool) -> Option<Date> {
+    pub(crate) fn month(&mut self, value: &str, label: &str, required: bool) -> Option<Date> {
         if value.trim().is_empty() {
             if required {
                 self.error(format!("{label} fehlt."));
@@ -675,7 +699,7 @@ impl Check {
     }
 
     /// Betrag oder Dezimalzahl in Hundertsteln, größer als 0
-    fn number(&mut self, value: &str, label: &str, required: bool) -> Option<i64> {
+    pub(crate) fn number(&mut self, value: &str, label: &str, required: bool) -> Option<i64> {
         match parse_amount(value, false) {
             Ok(Some(number)) if number > 0 => Some(number),
             Ok(Some(_)) => {
@@ -696,7 +720,7 @@ impl Check {
     }
 
     /// Prozentsatz in Einheiten von [`PERCENT`]
-    fn percent(&mut self, value: &str, label: &str) -> Option<i64> {
+    pub(crate) fn percent(&mut self, value: &str, label: &str) -> Option<i64> {
         match parse_percent(value) {
             Ok(Some(0)) => {
                 self.error(format!("{label} muss größer als 0 sein."));
@@ -710,7 +734,7 @@ impl Check {
         }
     }
 
-    fn text(&mut self, value: &str, label: &str) -> String {
+    pub(crate) fn text(&mut self, value: &str, label: &str) -> String {
         let value = value.trim();
         if value.is_empty() {
             self.error(format!("{label} fehlt."));
@@ -719,7 +743,7 @@ impl Check {
     }
 }
 
-fn lines(text: &str) -> Vec<String> {
+pub(crate) fn lines(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -727,7 +751,7 @@ fn lines(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn iso(date: Option<Date>) -> String {
+pub(crate) fn iso(date: Option<Date>) -> String {
     date.map(Date::iso).unwrap_or_default()
 }
 
@@ -760,7 +784,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
         check.error("Die Anschrift hat mehr als 8 Zeilen.");
     }
     check.text(&input.anrede, "Anrede");
-    // Beim freien Schreiben ist die Zeile unter dem Betreff freiwillig
+    // Ohne neue Miete ist die Zeile unter dem Betreff freiwillig
     if kind.has_rent() {
         check.text(&input.mietsache, "Mietsache");
     }
@@ -768,6 +792,9 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let contract_date = check.date(&input.vertrag_vom, "Mietvertrag vom", false);
     if kind == Kind::Free {
         return free(check, input, contract, sender, date, contract_date);
+    }
+    if kind == Kind::Reminder {
+        return overdue::evaluate(check, input, contract, sender, date, contract_date);
     }
     let receipt = if !kind.needs_receipt() {
         None
@@ -802,8 +829,8 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let effective = match kind {
         Kind::Graduated | Kind::IndexAgreement => chosen,
         Kind::GraduatedAgreement => chosen.or(steps.first().map(|step| step.0)),
-        // Oben schon fertig, siehe free()
-        Kind::Free => None,
+        // Oben schon fertig
+        Kind::Free | Kind::Reminder => None,
         Kind::Index | Kind::Comparable | Kind::Modernization => receipt.map(|receipt| {
             let earliest = match kind {
                 Kind::Index => legal::index_effective(receipt),
@@ -1006,7 +1033,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
             delayed,
             &mut context,
         ),
-        Kind::Free => (None, String::new()),
+        Kind::Free | Kind::Reminder => (None, String::new()),
     };
     let Some(new_base) = new_base else {
         return finish(check, None);
@@ -1262,7 +1289,7 @@ fn free(
     finish(check, Some(draft))
 }
 
-fn finish(check: Check, draft: Option<Draft>) -> Outcome {
+pub(crate) fn finish(check: Check, draft: Option<Draft>) -> Outcome {
     let draft = if check.errors.is_empty() { draft } else { None };
     Outcome {
         errors: check.errors,
@@ -3020,7 +3047,7 @@ impl Draft {
                 entries.index_base = Date::parse_month(&input.index_alt_monat);
             }
             // Trägt nichts ein, siehe Kind::records
-            Kind::Free => {}
+            Kind::Free | Kind::Reminder => {}
             Kind::Graduated | Kind::Index | Kind::Comparable | Kind::Modernization => {
                 let scale = kind == Kind::Index;
                 let (parts, charges) = match &composed {
@@ -3117,6 +3144,12 @@ pub mod sample {
             },
             today: d("2026-12-16"),
             vpi: None,
+            arrears: Arrears {
+                total: 126_000,
+                months: vec![(d("2026-11-01"), 38_000), (d("2026-12-01"), 88_000)],
+                base_rates: vec![(d("2026-01-01"), 127), (d("2026-07-01"), 152)],
+                ..Arrears::default()
+            },
         }
     }
 
@@ -3192,6 +3225,17 @@ pub mod sample {
                 inputs.push(input);
             }
         }
+        if kind == Kind::Reminder {
+            for stage in ["mahnung", "letzte"] {
+                let mut input = input(kind);
+                input.mahn_stufe = stage.into();
+                input.mahn_bezug = "2026-12-07".into();
+                input.mahn_zinsen = "ja".into();
+                input.mahn_weiteres = "Rest der Abrechnung 2025".into();
+                input.mahn_weiteres_betrag = "85,40".into();
+                inputs.push(input);
+            }
+        }
         inputs
     }
 
@@ -3202,7 +3246,7 @@ pub mod sample {
         input.klausel = "§ 4".into();
         input.anlagen = "Auszug aus dem Mietspiegel".into();
         match kind {
-            Kind::Graduated => {}
+            Kind::Graduated | Kind::Reminder => {}
             Kind::Index => {
                 input.index_alt = "117,4".into();
                 input.index_alt_monat = "2023-03".into();

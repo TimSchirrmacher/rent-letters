@@ -764,6 +764,101 @@ async fn writes_a_free_letter() {
     assert_eq!(row[4..7], ["–", "–", "nicht nötig"]);
 }
 
+/// Jonas Berg (3) schuldet zwei Mieten, die vorletzte zum Teil
+fn owes(s: &Service) {
+    s.db.run(&format!(
+        "DELETE FROM rent_check.arrears;
+         INSERT INTO rent_check.arrears (contract_id, tenant, amount, since, due_date, termination)
+         VALUES (3, 'Jonas Berg', 1500, '{0}', '{0}', 'Der Rückstand reicht für eine fristlose Kündigung: …');
+         INSERT INTO rent_check.arrear_months (contract_id, month, open)
+         VALUES (3, '{0}', 300), (3, '{1}', 1100)",
+        s.db.month(-2).iso(),
+        s.db.month(-1).iso()
+    ));
+}
+
+#[tokio::test]
+async fn reminds_of_open_rents() {
+    let s = open_with(TestDb::with_sample_data(), latex::real_builder().await).await;
+    owes(&s);
+    let path = new_letter(3, "mahnung");
+    let page = s.browser.get(&path).await.ok();
+    page.shows("Der Rückstand reicht für eine fristlose Kündigung")
+        .hides("Sollmieten in der Eingangskontrolle");
+    let mut form = page.form(&path);
+    let months = [s.db.month(-2), s.db.month(-1)];
+    assert_eq!(
+        values(&form, "staffel_monat"),
+        months.map(|month| month.short_month())
+    );
+    assert_eq!(values(&form, "staffel_betrag"), ["300,00", "1100,00"]);
+    // Was vor den kontrollierten Monaten offen war
+    assert_eq!(
+        (form.get("mahn_weiteres"), form.get("mahn_weiteres_betrag")),
+        ("Früherer Rückstand", "100,00")
+    );
+    assert_eq!(form.get("mahn_stufe"), "erinnerung");
+    form.set("mahn_frist", "");
+    s.press(&form, "Prüfen").await.shows("Zahlungsfrist fehlt");
+    let deadline = s.db.day(14);
+    form.set("mahn_frist", &deadline.to_string());
+    s.press(&form, "Prüfen")
+        .await
+        .shows("alles in Ordnung")
+        .shows("Zusammen 1.500,00 €");
+    let page = s.write(&form).await;
+    page.shows(&format!(
+        "Betreff Zahlungserinnerung: 1.500,00 € bis {deadline}"
+    ))
+    .hides("hinterlegen");
+    let tex = s.tex(1).await;
+    assert!(tex.contains("Früherer Rückstand") && tex.contains("1.500,00"));
+    let pdf = s.browser.get("/objekte/schreiben/1/pdf").await;
+    assert!(pdf.html().starts_with("%PDF"));
+    let row = s.browser.get(START).await.ok().row("Jonas Berg");
+    assert!(row[1].starts_with("Zahlungserinnerung Zahlungserinnerung: 1.500,00 €"));
+
+    // Noch nicht verschickt: das nächste ist wieder eine Erinnerung
+    let form = s.form(3, "mahnung").await;
+    assert_eq!(form.get("mahn_stufe"), "erinnerung");
+    let mut sent = page.form("/objekte/schreiben/1/verschickt");
+    sent.set("datum", &s.db.day(0).iso());
+    s.browser.submit(&sent).await;
+    let mut form = s.form(3, "mahnung").await;
+    assert_eq!(form.get("mahn_stufe"), "mahnung");
+    assert_eq!(form.get("mahn_bezug"), s.db.day(0).to_string());
+    // Letzte Mahnung mit Zinsen, auf Englisch
+    form.check("mahn_zinsen", "ja")
+        .set("mahn_stufe", "letzte")
+        .set("sprache", "en");
+    s.press(&form, "Prüfen").await.shows("Verzugszinsen");
+    s.write(&form).await.shows("Letzte Mahnung: 1.500,00 €");
+    let tex = s.tex(2).await;
+    assert!(tex.contains("Final demand for payment") && tex.contains("Default interest until"));
+}
+
+#[tokio::test]
+async fn reminds_without_known_arrears() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.db.run("DROP TABLE rent_check.arrear_months; DROP TABLE indices.base_rates");
+    // Auch nach dem Auszug
+    let path = new_letter(4, "mahnung");
+    let page = s.browser.get(&path).await.ok();
+    page.shows("kein Rückstand bekannt");
+    let mut form = page.form(&path);
+    form.check("mahn_zinsen", "ja");
+    form.fields
+        .push(("staffel_monat".into(), s.db.month(-3).short_month()));
+    form.fields.push(("staffel_betrag".into(), "250".into()));
+    let page = s.press(&form, "Prüfen").await;
+    assert!(page.errors().contains("fehlt der Basiszinssatz"));
+    let mut form = page.form(&path);
+    form.uncheck("mahn_zinsen");
+    s.write(&form)
+        .await
+        .shows("Zahlungserinnerung: 250,00 € bis");
+}
+
 #[tokio::test]
 async fn exports_letters() {
     let s = open(TestDb::with_sample_data()).await;
