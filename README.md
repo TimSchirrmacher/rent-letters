@@ -153,6 +153,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.28.0 (2026-12-29)
+
+- Vergleichsmiete: Zustimmungsfrist und danach die Klagefrist (§ 558b BGB) erscheinen unter Aufgaben und zählen ab dem tatsächlichen Versand
+
 ### 0.27.1 (2026-12-29)
 
 - Kommt die Mail mit einem Schreiben als unzustellbar zurück, gilt es wieder als nicht verschickt. Die Seite nennt Adresse und Grund
