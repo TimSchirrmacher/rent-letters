@@ -1,4 +1,4 @@
-/* Eigene Regeln, zusätzlich zu basis.css aus immobilien-stack/common */
+/* Eigene Regeln, zusätzlich zu basis.css aus frame */
 
 /* Schreiben, die nicht zur Vertragsart passen: ausgegraut, nicht anklickbar */
 .tabs span.disabled { padding: 4px 10px; color: var(--muted); opacity: .5; cursor: not-allowed; }
