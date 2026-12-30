@@ -159,6 +159,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.30.1 (2026-12-30)
+
+- Menü Objekte mit Grundrisse
+
 ### 0.30.0 (2026-12-29)
 
 - Neue Art „Kautionsabrechnung“ nach dem Auszug mit Zinsen, Abzügen und Einbehalt, vorbelegt aus der Eingangskontrolle; Vorlagen kaution.tex und kaution.en.tex
