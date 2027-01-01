@@ -8,7 +8,7 @@ use crate::{
     components::UnitPart,
     date::Date,
     deposit::{self, Deposit},
-    legal::{Amount, History, Part, Term},
+    legal::{self, Amount, History, Part, Term},
     modernization::Earlier,
     overdue::{self, Arrears},
     rent::{self, Stored},
@@ -451,7 +451,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     coalesce(to_jsonb(k) ->> 'lease_date', ''),
                     coalesce(to_jsonb(k) ->> 'adjustment_clause', ''),
                     coalesce(to_jsonb(k) ->> 'language', 'de'),
-                    (to_jsonb(p) ->> 'reduced_cap')::boolean
+                    (to_jsonb(p) ->> 'reduced_cap')::boolean, to_jsonb(k) ->> 'projection_cap'
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -462,15 +462,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
     let Some(row) = row else {
         return Ok(None);
     };
-    let mut amounts = amounts(db, Some(id)).await?;
-    for (contract, from, part) in parts(db, id).await? {
-        if let Some(amount) = amounts
-            .iter_mut()
-            .find(|amount| amount.0 == contract && amount.1.from == from)
-        {
-            amount.1.parts.push(part);
-        }
-    }
+    let amounts = amounts(db, Some(id)).await?;
     let mut amounts: Vec<Amount> = amounts.into_iter().map(|(_, amount)| amount).collect();
     let terms = terms(db, Some(id)).await?;
     let unit_id: Option<i32> = row.get(13);
@@ -511,6 +503,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
             end: date(11),
             amounts,
             terms: terms.into_iter().map(|(_, term)| term).collect(),
+            cap: cap(row.get(17), row.get(18)),
         },
         today,
         vpi: vpi::load(db).await?,
@@ -574,7 +567,7 @@ async fn amounts(
     db: &impl GenericClient,
     contract: Option<i32>,
 ) -> Result<Vec<(i32, Amount)>, AppError> {
-    Ok(db
+    let mut amounts: Vec<(i32, Amount)> = db
         .query(
             // Den Indexmonat gibt es erst ab rent-check 0.11, über JSON auch ohne die Spalte
             "SELECT contract_id, to_char(valid_from, 'YYYY-MM-DD'),
@@ -600,7 +593,26 @@ async fn amounts(
                 },
             ))
         })
-        .collect())
+        .collect();
+    for (contract, from, part) in parts(db, contract).await? {
+        if let Some((_, amount)) = amounts
+            .iter_mut()
+            .find(|(id, amount)| *id == contract && amount.from == from)
+        {
+            amount.parts.push(part);
+        }
+    }
+    Ok(amounts)
+}
+
+/// Kappungsgrenze in Prozent: 15, wenn es beim Objekt steht oder beim Mietverhältnis für die
+/// fiktiven Erhöhungen eingestellt ist (rent_check.contracts.projection_cap), sonst 20
+fn cap(reduced: Option<bool>, projection: Option<&str>) -> i64 {
+    if reduced == Some(true) || projection == Some("15") {
+        legal::REDUCED_CAP
+    } else {
+        legal::CAP
+    }
 }
 
 /// Vertragsarten (rent_check.terms). Leer, solange rent-check sie noch nicht kennt.
@@ -638,14 +650,17 @@ async fn terms(
 }
 
 /// Aufteilung der Kaltmiete auf Komponenten: (Mietverhältnis, Monat, Teil)
-async fn parts(db: &impl GenericClient, contract: i32) -> Result<Vec<(i32, Date, Part)>, AppError> {
+async fn parts(
+    db: &impl GenericClient,
+    contract: Option<i32>,
+) -> Result<Vec<(i32, Date, Part)>, AppError> {
     let rows = match db
         .query(
             "SELECT a.contract_id, to_char(a.valid_from, 'YYYY-MM-DD'), a.part_id,
                     coalesce(c.name, 'Komponente ' || a.part_id), round(a.rent * 100)::bigint
              FROM rent_check.amount_parts a
              LEFT JOIN properties.unit_parts c ON c.id = a.part_id
-             WHERE a.contract_id = $1
+             WHERE $1::int IS NULL OR a.contract_id = $1
              ORDER BY a.valid_from, c.name",
             &[&contract],
         )
@@ -807,7 +822,8 @@ pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppE
         .query(
             "SELECT k.id, k.tenant, coalesce(u.name, k.unit, ''), coalesce(p.name, ''),
                     to_char(k.start_month, 'YYYY-MM-DD'), to_char(k.end_month, 'YYYY-MM-DD'),
-                    to_char(current_date, 'YYYY-MM-DD'), coalesce(u.kind, '')
+                    to_char(current_date, 'YYYY-MM-DD'), coalesce(u.kind, ''),
+                    (to_jsonb(p) ->> 'reduced_cap')::boolean, to_jsonb(k) ->> 'projection_cap'
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -843,6 +859,7 @@ pub async fn active(db: &impl GenericClient) -> Result<Option<Vec<Active>>, AppE
             end: date(5),
             amounts: take_amounts,
             terms: take_terms,
+            cap: cap(row.get(8), row.get(9)),
         };
         // Bei künftigen Mietverhältnissen zählt der erste Monat
         let month = today.first_of_month().max(start);

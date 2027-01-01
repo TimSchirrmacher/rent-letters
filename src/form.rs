@@ -1964,18 +1964,7 @@ fn comparable(
                 }
         });
     // Erhöhungen nach Modernisierung seitdem bleiben außer Betracht (§ 558 Abs. 3 BGB)
-    let mut modernization = 0;
-    let mut previous: Option<i64> = None;
-    for amount in &history.amounts {
-        if amount.from > three_years
-            && amount.from < effective
-            && amount.reason == "modernization"
-            && let Some(before) = previous
-        {
-            modernization += amount.base - before;
-        }
-        previous = Some(amount.base);
-    }
+    let modernization = history.modernized(three_years, effective);
     let base = match check.number(&input.ausgangsmiete, "Ausgangsmiete vor drei Jahren", false) {
         Some(base) => Some(base),
         None => computed_base,
@@ -3170,6 +3159,7 @@ pub mod sample {
                     amount("2027-06-01", 72_000, 20_000, "contract"),
                 ],
                 terms: Vec::new(),
+                cap: legal::CAP,
             },
             today: d("2026-12-16"),
             vpi: None,

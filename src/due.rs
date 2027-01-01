@@ -49,7 +49,8 @@ pub struct Due {
     pub occasion: Date,
     /// Fällig am: Staffel: Erinnerung beim Mieter einen Monat vor der Stufe (wie `send_by`
     /// der Schreiben), Index: letzter Tag für den Zugang zur frühestmöglichen Anpassung,
-    /// Vergleichsmiete: erster Tag, an dem das Verlangen zugehen darf
+    /// Vergleichsmiete: erster Tag, an dem das Verlangen zugehen darf, nach den Sperrfristen
+    /// und der Kappungsgrenze
     pub due: Date,
     /// Zugang frühestens ab
     pub from: Date,
@@ -57,6 +58,8 @@ pub struct Due {
     pub effective: Date,
     /// Zusatz wie „nach der Staffel“
     pub note: String,
+    /// Vergleichsmiete: Kappungsgrenze in Prozent, wenn sie vorher keine Erhöhung zulässt
+    pub capped: Option<i64>,
     /// Monat eines früheren Schreibens zur selben Miete, aus dem nichts geworden ist
     pub failed: Option<Date>,
 }
@@ -64,13 +67,18 @@ pub struct Due {
 impl Due {
     /// Anlass in rent_letters.due: „2025-08“, nach einem erfolglosen Schreiben zum Februar 2027
     /// „2025-08/2027-02“. Das ist für tasks ein neuer Anlass, denn die Aufgabe zum ersten
-    /// Schreiben ist erledigt.
+    /// Schreiben ist erledigt. Ebenso, wenn erst die Kappungsgrenze den Termin bestimmt:
+    /// „2025-08/kappung-2027-05“. Sonst fehlte die Aufgabe, falls eine zum früheren Termin nach
+    /// den Sperrfristen schon abgehakt ist.
     fn key(&self) -> String {
-        let occasion = self.occasion.iso_month();
-        match self.failed {
-            Some(month) => format!("{occasion}/{}", month.iso_month()),
-            None => occasion,
+        let mut key = self.occasion.iso_month();
+        if let Some(month) = self.failed {
+            key.push_str(&format!("/{}", month.iso_month()));
         }
+        if self.capped.is_some() {
+            key.push_str(&format!("/kappung-{}", self.effective.iso_month()));
+        }
+        key
     }
 }
 
@@ -105,6 +113,7 @@ fn next(history: &History, today: Date, residential: bool, letters: &[Past]) -> 
                 from: step.add_months(-1),
                 effective: step,
                 note: String::new(),
+                capped: None,
                 failed: None,
             });
         }
@@ -139,6 +148,7 @@ fn next(history: &History, today: Date, residential: bool, letters: &[Past]) -> 
             from,
             effective,
             note: possibility.note,
+            capped: None,
             failed,
         });
     }
@@ -153,6 +163,7 @@ fn next(history: &History, today: Date, residential: bool, letters: &[Past]) -> 
         from: send,
         effective: legal::comparable_effective(send).max(possibility.since.add_months(15)),
         note: possibility.note,
+        capped: (possibility.capped && send == possibility.send).then_some(history.cap),
         failed,
     })
 }
@@ -223,11 +234,16 @@ pub fn describe(due: &Due, tenant: &str, place: &str, settings: &Settings) -> (S
             } else {
                 format!(" ({})", due.note)
             };
+            let capped = due.capped.map_or(String::new(), |percent| {
+                format!(
+                    " Vorher ist die Kappungsgrenze von {percent} % in drei Jahren ausgeschöpft."
+                )
+            });
             (
                 format!("Vergleichsmiete {tenant} prüfen"),
                 format!(
                     "{place}Kaltmiete unverändert seit {}{after}. Erhöhungsverlangen ab {} \
-                     möglich, wirksam frühestens ab {} (dritter Monat nach Zugang).{failed}",
+                     möglich, wirksam frühestens ab {} (dritter Monat nach Zugang).{capped}{failed}",
                     due.occasion.short_month(),
                     due.from,
                     due.effective.short_month()
@@ -445,6 +461,7 @@ mod tests {
             end: None,
             amounts,
             terms,
+            cap: legal::CAP,
         }
     }
 
@@ -768,6 +785,32 @@ mod tests {
                 "2027-06-01".into()
             ))
         );
+        // Nach Sperrfrist ab 02/2026, die Kappungsgrenze lässt erst ab 11/2026 mehr zu
+        let mut capped = h.clone();
+        capped.amounts = vec![
+            amount("2020-01-01", 60_000, "contract"),
+            amount("2023-11-01", 66_000, "comparable"),
+            amount("2025-02-01", 72_000, "comparable"),
+        ];
+        let due = next_due(&capped, d("2025-12-01"), true, &[]).unwrap();
+        assert_eq!(due.key(), "2025-02/kappung-2026-11");
+        assert_eq!((due.due, due.effective), (d("2026-08-01"), d("2026-11-01")));
+        let (_, note) = describe(&due, "Ben", "", &settings());
+        assert!(
+            note.ends_with("Vorher ist die Kappungsgrenze von 20 % in drei Jahren ausgeschöpft."),
+            "{note}"
+        );
+        // Derselbe Anlass, auch wenn der Termin verstrichen ist
+        let later = next_due(&capped, d("2027-03-10"), true, &[]).unwrap();
+        assert_eq!((later.key(), later.due), (due.key(), due.due));
+        // Nach einem erfolglosen Verlangen bestimmt dessen Frist den Termin
+        let late = next_due(
+            &capped,
+            d("2027-07-10"),
+            true,
+            &[letter(Kind::Comparable, "2027-01-01")],
+        );
+        assert_eq!(late.unwrap().key(), "2025-02/2027-01");
         // Vereinbarte Erhöhung: nichts anstehend
         let mut agreed = h.clone();
         agreed

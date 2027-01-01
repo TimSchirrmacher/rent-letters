@@ -1174,6 +1174,49 @@ async fn lists_what_is_due_for_the_tasks() {
     assert_eq!(s.db.get::<i64>("SELECT count(*) FROM rent_letters.due"), 4);
 }
 
+/// Wohnung mit Garage, Erhöhungen zusammen genau an der Kappungsgrenze: Nach der Sperrfrist ginge
+/// das Verlangen schon, mehr Miete ist erst drei Jahre nach der vorletzten Erhöhung möglich.
+#[tokio::test]
+async fn review_of_the_rent_waits_for_the_cap() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.db.run(
+        "DELETE FROM rent_check.amounts WHERE contract_id = 1;
+         UPDATE rent_check.contracts SET start_month = date_trunc('month', current_date)
+             - interval '60 months' WHERE id = 1;
+         INSERT INTO properties.unit_parts (id, unit_id, kind, name) OVERRIDING SYSTEM VALUE
+         SELECT 9001, unit_id, 'garage', 'Garage 2' FROM rent_check.contracts WHERE id = 1;
+         INSERT INTO rent_check.amounts (contract_id, valid_from, base_rent, prepayment, reason)
+         SELECT 1, date_trunc('month', current_date) + make_interval(months => v.m), v.rent, 150,
+                v.reason
+         FROM (VALUES (-60, 452.80, 'contract'), (-32, 496.00, 'comparable'),
+                      (-17, 543.36, 'comparable')) v (m, rent, reason);
+         INSERT INTO rent_check.amount_parts (contract_id, valid_from, part_id, rent)
+         SELECT 1, date_trunc('month', current_date) + make_interval(months => v.m), 9001, v.rent
+         FROM (VALUES (-60, 40), (-32, 40), (-17, 48)) v (m, rent);",
+    );
+    due::refresh_logged(&s.state).await;
+    let month = |offset: i32| s.db.month(offset);
+    let row: String = s.db.get(
+        "SELECT occasion || ' ' || due_date FROM rent_letters.due
+         WHERE ref_id = 1 AND kind = 'comparable'",
+    );
+    assert_eq!(
+        row,
+        format!(
+            "{}/kappung-{} {}",
+            month(-17).iso_month(),
+            month(4).iso_month(),
+            month(1).iso()
+        )
+    );
+    // Die Übersicht nennt denselben Termin
+    s.browser.get(START).await.ok().shows(&format!(
+        "Vergleichsmiete: Verlangen ab {}, wirksam ab {}",
+        month(1),
+        month(4).short_month()
+    ));
+}
+
 #[tokio::test]
 async fn sends_a_letter_by_mail() {
     let s = open(TestDb::with_sample_data()).await;
