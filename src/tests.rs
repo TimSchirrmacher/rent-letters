@@ -1192,37 +1192,58 @@ async fn sends_a_letter_by_mail() {
     let send = "/objekte/schreiben/1/mail";
     let page = s.browser.get("/objekte/schreiben/1").await.ok();
     page.hides(mail::NOT_CONFIGURED);
+    page.shows("Mail ansehen und senden …").hides("Entwurf");
     let form = page.form(send);
-    assert_eq!(form.get("an"), "erika@example.org");
-    assert_eq!(form.get("betreff"), "Wartung der Heizung");
+    // Erst nur ein Entwurf, weiter geht es im Postfach
+    let answer = s.browser.submit(&form).await;
+    let review = answer.redirect();
+    assert!(review.starts_with("/mail/pruefen/"), "{review}");
     let today = s.db.day(0);
+    let draft: Vec<String> = s.db.list(
+        "SELECT unnest(ARRAY[service || ' ' || reference || ' ' || status, origin, to_address,
+                             subject, body, filename])
+         FROM mail.messages m JOIN mail.message_attachments a ON a.message_id = m.id
+         WHERE service = 'rent_letters'",
+    );
     assert_eq!(
-        form.get("text"),
-        format!(
-            "Sehr geehrte Frau Muster,\n\nanbei erhalten Sie unser Schreiben vom {today} als PDF.\
-             \n\nMit freundlichen Grüßen\nMax Vermieter\nMia Vermieter"
-        )
+        draft[..5],
+        [
+            "rent_letters letter:1 draft".to_owned(),
+            "/objekte/schreiben/1".to_owned(),
+            "Erika Muster <erika@example.org>".to_owned(),
+            "Wartung der Heizung".to_owned(),
+            format!(
+                "Sehr geehrte Frau Muster,\n\nanbei erhalten Sie unser Schreiben vom {today} als \
+                 PDF.\n\nMit freundlichen Grüßen\nMax Vermieter\nMia Vermieter"
+            ),
+        ]
     );
-    let mut wrong = form.clone();
-    wrong.set("betreff", " ").set("text", "").set("an", "erika");
-    let page = s.browser.submit(&wrong).await.ok();
-    page.shows("Bitte einen Betreff angeben.")
-        .shows("Bitte einen Begleittext angeben.");
-    assert_eq!(page.form(send).get("an"), "erika");
-    let own = "SELECT count(*) FROM mail.messages WHERE service = 'rent_letters'";
-    assert_eq!(s.db.get::<i64>(own), 0);
+    assert!(draft[5].starts_with("0001_"), "{}", draft[5]);
+    let page = s.browser.get("/objekte/schreiben/1").await.ok();
+    page.shows("ist noch nicht verschickt")
+        .hides("Mail ansehen und senden …")
+        .hides("per Mail verschickt");
+    assert_eq!(page.link("/mail/pruefen/"), review);
+    let page = s.browser.get(START).await.ok();
+    page.shows("Entwurf, nicht verschickt");
+    assert_eq!(page.link("/mail/pruefen/"), review);
 
-    let page = s.browser.follow(&s.browser.submit(&form).await).await.ok();
-    page.shows("Mail an erika@example.org liegt im Postausgang")
-        .shows("wartet");
-    let message: String = s.db.get(
-        "SELECT service || ' ' || reference || ' ' || to_name || ' ' || filename
-         FROM mail.messages m JOIN mail.message_attachments a ON a.message_id = m.id",
+    // Neu erzeugt: Der Entwurf mit dem alten PDF entfällt
+    let edit = "/objekte/schreiben/1/bearbeiten";
+    let mut again = s.browser.get(edit).await.ok().form(edit);
+    again.press("Neu erzeugen");
+    s.browser.submit(&again).await.redirect();
+    let states = "SELECT status FROM mail.messages WHERE service = 'rent_letters'";
+    assert_eq!(s.db.list::<String>(states), ["cancelled"]);
+    s.browser.submit(&form).await.redirect();
+    s.db.run("DELETE FROM mail.messages WHERE status = 'cancelled'");
+    s.db.send_mails();
+    s.db.run(
+        "UPDATE mail.messages SET status = 'queued', sent_at = NULL
+         WHERE service = 'rent_letters'",
     );
-    assert!(
-        message.starts_with("rent_letters letter:1 Erika Muster 0001_"),
-        "{message}"
-    );
+    let page = s.browser.get("/objekte/schreiben/1").await.ok();
+    page.shows("wartet").shows("im Postausgang");
     s.browser.get(START).await.ok().shows("Mail wartet");
     s.db.run("UPDATE mail.messages SET status = 'failed', error = '550 unbekannt', attempts = 5");
     let part = s.browser.part("/objekte/schreiben/1/versand").await.ok();
@@ -1263,6 +1284,10 @@ async fn sends_a_letter_by_mail() {
     page.shows(mail::NO_MAIL).shows(&sent);
     let page = s.browser.submit(&form).await.ok();
     assert!(page.errors().contains(mail::NO_MAIL));
+    // Löschen geht auch ohne
+    let gone = [("bestaetigt", "ja")];
+    let path = "/objekte/schreiben/1/loeschen";
+    s.browser.post(path, &gone).await.redirect();
 }
 
 #[tokio::test]
@@ -1406,17 +1431,34 @@ async fn suggests_the_last_recipient_and_needs_the_pdf() {
     let s = open(TestDb::with_sample_data()).await;
     s.free_letter(3).await;
     let send = "/objekte/schreiben/1/mail";
-    let mut form = s.browser.get("/objekte/schreiben/1").await.ok().form(send);
-    assert_eq!(form.get("an"), "");
-    form.set("an", "jonas@example.org; berg@example.org");
-    s.browser.submit(&form).await.redirect();
-    s.db.run("UPDATE mail.messages SET status = 'sent', sent_at = now()");
+    s.browser.post(send, &[]).await.redirect();
+    let to = "SELECT to_address FROM mail.messages ORDER BY id DESC LIMIT 1";
+    assert_eq!(s.db.get::<String>(to), "");
+    // Im Postfach ergänzt und verschickt, eine Mail je Adresse
+    s.db.run(
+        "UPDATE mail.messages SET to_address = 'jonas@example.org' WHERE status = 'draft';
+         INSERT INTO mail.messages (service, reference, to_address, subject, body, batch, status)
+         SELECT service, reference, 'berg@example.org', subject, body, batch, status
+         FROM mail.messages WHERE status = 'draft'",
+    );
+    s.db.send_mails();
     s.browser.get(START).await.ok();
-    let page = s.free_letter(3).await;
-    let addresses = page.form("/objekte/schreiben/2/mail").get("an").to_owned();
+    s.free_letter(3).await;
+    s.browser
+        .post("/objekte/schreiben/2/mail", &[])
+        .await
+        .redirect();
+    let addresses: String = s.db.get(to);
     let mut addresses: Vec<&str> = addresses.split(", ").collect();
     addresses.sort_unstable();
     assert_eq!(addresses, ["berg@example.org", "jonas@example.org"]);
+    // Gelöscht samt Entwurf
+    s.browser
+        .post("/objekte/schreiben/2/loeschen", &[("bestaetigt", "ja")])
+        .await
+        .redirect();
+    let open = "SELECT count(*) FROM mail.messages WHERE status = 'draft'";
+    assert_eq!(s.db.get::<i64>(open), 0);
 
     let file: String =
         s.db.get("SELECT file FROM rent_letters.letters WHERE id = 1");
@@ -1424,11 +1466,8 @@ async fn suggests_the_last_recipient_and_needs_the_pdf() {
     let page = s.browser.get("/objekte/schreiben/1").await.ok();
     assert!(page.errors().contains(".pdf fehlt im Datenverzeichnis."));
     page.shows("PDF fehlt");
-    let page = s.browser.submit(&form).await.ok();
-    assert!(
-        page.errors()
-            .contains(".pdf fehlt. Erst „Bearbeiten“ und „Erzeugen“, dann senden.")
-    );
+    let page = s.browser.post(send, &[]).await.ok();
+    assert!(page.errors().contains("Ohne das PDF gibt es keine Mail."));
     assert_eq!(s.browser.get("/objekte/schreiben/1/pdf").await.status, 404);
 }
 

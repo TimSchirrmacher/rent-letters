@@ -22,7 +22,7 @@ use crate::{
     filters,
     form::{self, Draft, Entries, Input, Kind, Outcome},
     format::euro,
-    mail::{self, MailForm, Summary},
+    mail::{self, Summary},
     overdue, rent,
     session::encode,
     steps, store,
@@ -70,7 +70,7 @@ pub fn router() -> Router<Shared> {
         .route("/objekte/schreiben/{id}/verschickt", post(mark_posted))
         .route("/objekte/schreiben/{id}/aufgeben", post(give_up))
         .route("/objekte/schreiben/{id}/loeschen", post(delete))
-        .route("/objekte/schreiben/{id}/mail", post(send_mail))
+        .route("/objekte/schreiben/{id}/mail", post(draft_mail))
         .route("/objekte/schreiben/{id}/versand", get(mail_status))
 }
 
@@ -146,6 +146,8 @@ struct LetterRow {
     posted_on: String,
     /// Mail wartet im Postausgang
     mail_pending: bool,
+    /// Seite des Entwurfs im Postfach, leer = keiner
+    mail_draft: String,
     /// Mail ist fehlgeschlagen
     mail_failed: bool,
 }
@@ -351,6 +353,11 @@ async fn overview(State(state): State<Shared>, Query(query): Query<NoticeQuery>)
                     .unwrap_or_default(),
                 mail_pending: mails.get(&letter.id).is_some_and(|m| !m.pending.is_empty()),
                 mail_failed: mails.get(&letter.id).is_some_and(|m| !m.failed.is_empty()),
+                mail_draft: mails
+                    .get(&letter.id)
+                    .and_then(|m| m.drafts.first())
+                    .map(mail::Message::href)
+                    .unwrap_or_default(),
                 mailed_on: letter.mailed_on,
                 mailed_to: letter.mailed_to,
             })
@@ -1166,6 +1173,8 @@ pub(crate) async fn produce(
     if kind == Kind::Deposit {
         deposit::record(&*tx, contract.id, id, draft.date, input).await?;
     }
+    // Am Entwurf im Postfach hängt noch das alte PDF
+    mail::discard_letter(&*tx, id).await?;
     // Der Aufgaben-Service legt daraus die Aufgabe zum Verschicken an
     tx.batch_execute("NOTIFY rent_letters_changed").await?;
     state.files.save(&file, &tex, &pdf).await?;
@@ -1389,10 +1398,6 @@ struct LetterPage {
     mail_ready: bool,
     /// Hinweis zum Mailversand, z. B. Postfach nicht eingerichtet
     mail_notice: &'static str,
-    mail_form: MailForm,
-    /// Fehler im Formular „Per Mail senden“
-    mail_errors: Vec<String>,
-    attachment: String,
 }
 
 /// Stand des Versands auf der Seite des Schreibens, lädt sich neu, solange eine Mail wartet
@@ -1454,7 +1459,7 @@ async fn letter_page(
     Path(id): Path<i32>,
     Query(query): Query<NoticeQuery>,
 ) -> PageResult {
-    letter_view(&state, id, query.hinweis, None, Vec::new()).await
+    letter_view(&state, id, query.hinweis, Vec::new()).await
 }
 
 /// Nur der Stand des Versands, für das Nachladen per htmx
@@ -1466,15 +1471,15 @@ async fn mail_status(State(state): State<Shared>, Path(id): Path<i32>) -> PageRe
     })
 }
 
-/// Vorbelegte Empfänger: Mieter mit Adresse aus lease-contracts, sonst die Adressen des
-/// letzten Versands an dieses Mietverhältnis
+/// Vorbelegte Empfänger, Adresse und Name: Mieter mit Adresse aus lease-contracts, sonst die
+/// Adressen des letzten Versands an dieses Mietverhältnis
 async fn default_recipients(
     db: &impl GenericClient,
     letter: &Letter,
-) -> Result<Vec<String>, AppError> {
+) -> Result<Vec<(String, String)>, AppError> {
     let emails = contract::emails(db, letter.contract_id).await?;
     if !emails.is_empty() {
-        return Ok(emails.into_iter().map(|(address, _)| address).collect());
+        return Ok(emails);
     }
     let last: Option<String> = db
         .query_opt(
@@ -1485,44 +1490,35 @@ async fn default_recipients(
         )
         .await?
         .map(|row| row.get(0));
-    Ok(last
-        .map(|to| to.split(", ").map(str::to_owned).collect())
-        .unwrap_or_default())
+    let last = last.unwrap_or_default();
+    let addresses = last.split(", ").filter(|address| !address.is_empty());
+    Ok(addresses
+        .map(|address| (address.to_owned(), String::new()))
+        .collect())
 }
 
 async fn letter_view(
     state: &Shared,
     id: i32,
     notice: String,
-    mail_form: Option<MailForm>,
-    mail_errors: Vec<String>,
+    mut errors: Vec<String>,
 ) -> PageResult {
     let db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
     let has_pdf = state.files.exists(&letter.file, "pdf").await;
     let has_tex = state.files.exists(&letter.file, "tex").await;
-    let errors = if has_pdf {
-        Vec::new()
-    } else {
-        vec![format!(
+    if !has_pdf {
+        errors.push(format!(
             "Die Datei {}.pdf fehlt im Datenverzeichnis. „Bearbeiten“ und „Erzeugen“ legt sie neu an.",
             letter.file
-        )]
-    };
+        ));
+    }
     let access = mail::access(&**db).await?;
     let mail_ready = matches!(access, mail::Access::Ready { .. });
     let mail_notice = match access {
         mail::Access::Missing => mail::NO_MAIL,
         mail::Access::Ready { configured: false } => mail::NOT_CONFIGURED,
         mail::Access::Ready { configured: true } => "",
-    };
-    let mail_form = match mail_form {
-        Some(form) => form,
-        None => {
-            let sender = contract::sender(&**db).await?;
-            let to = default_recipients(&**db, &letter).await?;
-            mail::draft(&letter, &sender, &to)
-        }
     };
     let status = mail_status_of(&**db, &letter).await?;
     let today = contract::today(&**db).await?;
@@ -1534,9 +1530,6 @@ async fn letter_view(
         status,
         mail_ready,
         mail_notice,
-        mail_form,
-        mail_errors,
-        attachment: attachment_name(&letter.file),
         id,
         contract_id: letter.contract_id,
         label: letter.kind.label(),
@@ -1618,85 +1611,42 @@ fn attachment_name(file: &str) -> String {
     format!("{}.pdf", file.rsplit('/').next().unwrap_or("schreiben"))
 }
 
-/// Größtes PDF im Anhang; viele Mailserver nehmen um 10 MB an
-const MAIL_LIMIT: usize = 8 * 1024 * 1024;
-
-/// „Per Mail senden“: legt je Adresse eine Nachricht mit dem PDF im Postausgang von mail an.
-/// Als verschickt gilt das Schreiben erst, wenn mail sie verschickt hat.
-async fn send_mail(
-    State(state): State<Shared>,
-    Path(id): Path<i32>,
-    Form(form): Form<MailForm>,
-) -> PageResult {
-    let mut errors = Vec::new();
-    let addresses = match mail::addresses(&form.an) {
-        Ok(list) => list,
-        Err(message) => {
-            errors.push(message);
-            Vec::new()
-        }
-    };
-    let subject = form.betreff.trim().to_owned();
-    if subject.is_empty() {
-        errors.push("Bitte einen Betreff angeben.".into());
-    } else if subject.chars().any(char::is_control) {
-        errors.push("Der Betreff darf keinen Zeilenumbruch enthalten.".into());
-    }
-    let body = form.text.replace("\r\n", "\n");
-    if body.trim().is_empty() {
-        errors.push("Bitte einen Begleittext angeben.".into());
-    }
+/// „Mail ansehen und senden …“: legt den Entwurf mit dem PDF im Postfach an und öffnet ihn dort.
+/// Als verschickt gilt das Schreiben erst, wenn mail ihn verschickt hat.
+async fn draft_mail(State(state): State<Shared>, Path(id): Path<i32>) -> PageResult {
     let mut db = state.db().await?;
     let letter = load_letter(&**db, id).await?;
-    if matches!(mail::access(&**db).await?, mail::Access::Missing) {
-        errors.push(mail::NO_MAIL.into());
-    }
     let pdf = state.files.read(&letter.file, "pdf").await?;
-    match &pdf {
-        None => errors.push(format!(
-            "Die Datei {}.pdf fehlt. Erst „Bearbeiten“ und „Erzeugen“, dann senden.",
-            letter.file
-        )),
-        Some(data) if data.len() > MAIL_LIMIT => errors.push(format!(
+    let missing = matches!(mail::access(&**db).await?, mail::Access::Missing);
+    let problem = match &pdf {
+        _ if missing => mail::NO_MAIL.to_owned(),
+        // Dass die Datei fehlt, steht schon auf der Seite
+        None => "Ohne das PDF gibt es keine Mail.".to_owned(),
+        Some(data) if data.len() > mail::PDF_LIMIT => format!(
             "Das PDF ist mit {} MB zu groß für eine Mail.",
             data.len().div_ceil(1024 * 1024)
-        )),
-        Some(_) => {}
-    }
-    if !errors.is_empty() {
+        ),
+        Some(_) => String::new(),
+    };
+    if !problem.is_empty() {
         drop(db);
-        return letter_view(&state, id, String::new(), Some(form), errors).await;
+        return letter_view(&state, id, String::new(), vec![problem]).await;
     }
-    let names = contract::emails(&**db, letter.contract_id).await?;
-    let to: Vec<(String, String)> = addresses
-        .iter()
-        .map(|address| {
-            let name = names
-                .iter()
-                .find(|(a, _)| a.eq_ignore_ascii_case(address))
-                .map(|(_, name)| name.clone())
-                .unwrap_or_default();
-            (address.clone(), name)
-        })
-        .collect();
-    mail::queue(
+    let sender = contract::sender(&**db).await?;
+    let to = default_recipients(&**db, &letter).await?;
+    let href = mail::draft_letter(
         &mut db,
         id,
         &to,
-        &subject,
-        &body,
-        &attachment_name(&letter.file),
-        pdf.as_deref().unwrap_or_default(),
+        &mail::text(&letter, &sender),
+        (
+            &attachment_name(&letter.file),
+            pdf.as_deref().unwrap_or_default(),
+        ),
+        &format!("{BASE}/{id}"),
     )
     .await?;
-    Ok(redirect_with(
-        &format!("{BASE}/{id}"),
-        &format!(
-            "Mail an {} liegt im Postausgang und geht in der nächsten Minute raus. \
-             Als verschickt gilt das Schreiben, sobald der Versand geklappt hat.",
-            addresses.join(", ")
-        ),
-    ))
+    Ok(Redirect::to(&href).into_response())
 }
 
 async fn pdf(
@@ -1874,6 +1824,7 @@ async fn delete(
     }
     db.execute("DELETE FROM rent_letters.letters WHERE id = $1", &[&id])
         .await?;
+    mail::discard_letter(&**db, id).await?;
     db.batch_execute("NOTIFY rent_letters_changed").await?;
     drop(db);
     crate::due::refresh_logged(&state).await;

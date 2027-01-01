@@ -39,24 +39,13 @@
 </div>
 
 {% include "mail_status.html" %}
-<details class="panel mail-form"{% if !mail_errors.is_empty() %} open{% endif %}>
-  <summary>Per Mail senden{% if !status.sent_text.is_empty() %} <span class="muted small">(erneut)</span>{% endif %}<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Die Mail geht über das Postfach (Service mail) raus, mit dem PDF als Anhang. Je Adresse entsteht eine eigene Mail. Vorbelegt sind die E-Mail-Adressen der Mieter aus dem Mietvertrag, sonst die des letzten Versands.</span><span>Als verschickt gilt das Schreiben erst, wenn der Versand geklappt hat; eine Aufgabe „verschicken“ ist dann erledigt. Schlägt er fehl, steht der Fehler hier und im <a href="/mail/">Postfach</a>.</span></span></span></summary>
-  {% if !mail_errors.is_empty() %}<div class="errors">{% for e in mail_errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
-  {% if !mail_notice.is_empty() %}<div class="notice">{{ mail_notice }}</div>{% endif %}
-  {% if mail_ready %}
-  <form class="stack" method="post" action="/objekte/schreiben/{{ id }}/mail">
-    <div class="fields">
-      <label class="wide">An <input name="an" value="{{ mail_form.an }}" required placeholder="name@example.org, weitere durch Komma getrennt"></label>
-      <label class="wide">Betreff <input name="betreff" value="{{ mail_form.betreff }}" maxlength="200" required></label>
-      <label class="wide">Text <textarea name="text" rows="9" required>{{ mail_form.text }}</textarea></label>
-    </div>
-    <div class="actions">
-      <button type="submit"{% if !has_pdf %} disabled{% endif %}>Per Mail senden</button>
-      <span class="muted small">Anhang: {{ attachment }}</span>
-    </div>
-  </form>
-  {% endif %}
-</details>
+{% if !mail_notice.is_empty() %}<div class="notice">{{ mail_notice }}</div>{% endif %}
+{% if status.mail.drafts.is_empty() %}
+<form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/mail">
+  <button type="submit"{% if !has_pdf || !mail_ready %} disabled{% endif %}>Mail ansehen und senden …</button>
+  <span class="hint">{% if !status.sent_text.is_empty() %}Noch einmal per Mail. {% endif %}Verschickt wird erst mit „Jetzt senden“ auf der nächsten Seite.<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Die nächste Seite im Postfach zeigt Empfänger, Betreff, Text und das PDF als Anhang. Alles lässt sich dort ändern, auch weitere Anhänge. Vorbelegt sind die E-Mail-Adressen der Mieter aus dem Mietvertrag, sonst die des letzten Versands.</span><span>Als verschickt gilt das Schreiben erst, wenn der Versand geklappt hat; eine Aufgabe „verschicken“ ist dann erledigt. Schlägt er fehl, steht der Fehler hier und im <a href="/mail/">Postfach</a>.</span></span></span></span>
+</form>
+{% endif %}
 
 {% if (status.sent_text.is_empty() || status.mail.is_returned()) && status.posted_on.is_empty() %}
 <form class="panel actions" method="post" action="/objekte/schreiben/{{ id }}/verschickt">

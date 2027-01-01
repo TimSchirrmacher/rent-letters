@@ -6,6 +6,7 @@
   <button type="submit">Jetzt hinterlegen</button>
   <span class="hint">Ohne die neue Sollmiete rechnet die Eingangskontrolle weiter mit der bisherigen Miete. Bis dahin erinnert eine Aufgabe daran.</span>
 </form>{% endif %}
+{% for m in status.mail.drafts %}<div class="notice actions"><span class="chip off">Entwurf</span> <span>Die Mail vom {{ m.created }} ist noch nicht verschickt.</span> <a class="button" href="{{ m.href() }}">Ansehen und senden …</a></div>{% endfor %}
 {% for m in status.mail.pending %}<div class="notice"><span class="chip off">wartet</span> Mail an {{ m.to }} liegt seit {{ m.created }} im Postausgang{% if m.attempts > 0 %}. Versuch {{ m.attempts }} fehlgeschlagen: {{ m.error }} – neuer Versuch folgt{% endif %}.</div>{% endfor %}
 {% for m in status.mail.failed %}<div class="errors"><div>{% if m.is_returned() %}<span class="chip failed">unzustellbar</span> Mail an {{ m.to }} vom {{ m.sent_at }} kam zurück. {{ m.error }}{% else %}<span class="chip failed">fehlgeschlagen</span> Mail an {{ m.to }} vom {{ m.created }} wurde nicht verschickt: {{ m.error }}{% endif %}</div></div>{% endfor %}
 </div>

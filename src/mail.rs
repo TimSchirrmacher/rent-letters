@@ -1,6 +1,6 @@
-//! Versand der Schreiben per Mail über den Service mail. rent-letters legt die Nachricht mit
-//! dem PDF als Anhang in `mail.messages` an (Rolle `mail_client`, Verweis `letter:<id>`), mail
-//! verschickt sie über SMTP. Der Stand kommt aus `mail.messages`. Verschickte Mails stehen
+//! Versand der Schreiben per Mail über den Service mail. rent-letters legt einen Entwurf mit dem
+//! PDF als Anhang in `mail.messages` an (Rolle `mail_client`, Verweis `letter:<id>`). Im Postfach
+//! sieht man ihn an, ändert ihn und verschickt ihn. Der Stand kommt aus `mail.messages`. Verschickte Mails stehen
 //! zusätzlich in `rent_letters.letters` (`mailed_at`, `mailed_to`), damit tasks die Aufgabe zum
 //! Verschicken erledigen kann. Abgeglichen wird bei jeder Seite und jede Minute.
 
@@ -31,8 +31,8 @@ pub fn spawn(state: Shared) {
     common::mail::spawn(state, "rent_letters");
 }
 
-/// Vorbelegung: Empfänger, Betreff und Begleittext
-pub fn draft(letter: &Letter, sender: &Sender, to: &[String]) -> MailForm {
+/// Betreff und Begleittext des Entwurfs
+pub fn text(letter: &Letter, sender: &Sender) -> Text {
     let english = letter.inputs.language() == "en";
     let date = if english {
         letter.date.long_en()
@@ -94,11 +94,7 @@ pub fn draft(letter: &Letter, sender: &Sender, to: &[String]) -> MailForm {
         body.push_str("\n\nMit freundlichen Grüßen\n");
     }
     body.push_str(signature);
-    MailForm {
-        an: to.join(", "),
-        betreff: subject,
-        text: body,
-    }
+    Text { subject, body }
 }
 
 fn title(kind: Kind, english: bool) -> &'static str {
