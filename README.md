@@ -159,6 +159,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.31.0 (2027-01-01)
+
+- Mail mit dem Schreiben vor dem Versand ansehen und ändern, als verschickt gilt es erst nach „Jetzt senden“
+
 ### 0.30.2 (2026-12-30)
 
 - Menü, Gestaltung und gemeinsame Skripte lädt der Browser vom Service frame, ein neuer Menüpunkt braucht dieses Image nicht mehr
