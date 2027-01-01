@@ -159,6 +159,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.31.1 (2027-01-01)
+
+- Die Aufgabe zur Prüfung der Vergleichsmiete und die nächste Möglichkeit in der Übersicht beachten die Kappungsgrenze: Ist sie ausgeschöpft, steht der Termin dort, wo auch die fiktive Erhöhung in der Eingangskontrolle beginnt. War die Aufgabe zum früheren Termin schon abgehakt, entsteht sie neu
+
 ### 0.31.0 (2027-01-01)
 
 - Mail mit dem Schreiben vor dem Versand ansehen und ändern, als verschickt gilt es erst nach „Jetzt senden“
