@@ -162,6 +162,11 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.32.0 (2027-01-02)
+
+- Schreiben und Mails mit „Sie“, „du“ oder „ihr“: Vorgabe aus dem Mietverhältnis, im Formular änderbar
+- Vorlagen wählen den Text mit an("Ihre", "deine", "eure"); eigene Vorlagen ohne an(…) bleiben beim „Sie“, das Programm weist darauf hin
+
 ### 0.31.1 (2027-01-01)
 
 - Die Aufgabe zur Prüfung der Vergleichsmiete und die nächste Möglichkeit in der Übersicht beachten die Kappungsgrenze: Ist sie ausgeschöpft, steht der Termin dort, wo auch die fiktive Erhöhung in der Eingangskontrolle beginnt. War die Aufgabe zum früheren Termin schon abgehakt, entsteht sie neu
