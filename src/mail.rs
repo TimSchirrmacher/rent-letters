@@ -43,7 +43,7 @@ pub fn text(letter: &Letter, sender: &Sender) -> Text {
         Kind::Free if !letter.inputs.betreff.trim().is_empty() => {
             letter.inputs.betreff.trim().to_owned()
         }
-        Kind::Deposit => deposit::title(letter.inputs.language()).into(),
+        Kind::Deposit => deposit::title(&letter.inputs).into(),
         Kind::Reminder => {
             let title = overdue::stage_label(&letter.inputs.mahn_stufe, letter.inputs.language());
             format!("{title}{}{date}", if english { ", " } else { " vom " })
@@ -51,15 +51,10 @@ pub fn text(letter: &Letter, sender: &Sender) -> Text {
         kind if english => format!("{}, {date}", title(kind, true)),
         kind => format!("{} vom {date}", title(kind, false)),
     };
-    let greeting = letter.inputs.anrede.trim();
-    let greeting = if greeting.is_empty() {
-        if english {
-            "Dear Sir or Madam,"
-        } else {
-            "Sehr geehrte Damen und Herren,"
-        }
-    } else {
-        greeting
+    let tone = letter.inputs.tone();
+    let greeting = match letter.inputs.anrede.trim() {
+        "" => tone.greeting(&[], "", letter.inputs.language()),
+        greeting => greeting.to_owned(),
     };
     let signature = if sender.signature.trim().is_empty() {
         sender.name.trim()
@@ -79,20 +74,23 @@ pub fn text(letter: &Letter, sender: &Sender) -> Text {
                 if plural { "us" } else { "me" }
             ));
         }
-        body.push_str("\n\nYours sincerely\n");
     } else {
         body.push_str(&format!(
-            "anbei erhalten Sie {} Schreiben vom {date} als PDF.",
+            "anbei {} {} Schreiben vom {date} als PDF.",
+            tone.pick("erhalten Sie", "erhältst du", "erhaltet ihr"),
             if plural { "unser" } else { "mein" }
         ));
         if letter.kind.is_agreement() {
             body.push_str(&format!(
-                " Bitte unterschreiben Sie die Vereinbarung und senden Sie {} ein unterschriebenes Exemplar zurück.",
+                " Bitte {} die Vereinbarung und {} {} ein unterschriebenes Exemplar zurück.",
+                tone.pick("unterschreiben Sie", "unterschreibe", "unterschreibt"),
+                tone.pick("senden Sie", "sende", "sendet"),
                 if plural { "uns" } else { "mir" }
             ));
         }
-        body.push_str("\n\nMit freundlichen Grüßen\n");
     }
+    let closing = tone.closing(letter.inputs.language());
+    body.push_str(&format!("\n\n{closing}\n"));
     body.push_str(signature);
     Text { subject, body }
 }

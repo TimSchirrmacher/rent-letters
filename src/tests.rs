@@ -771,6 +771,57 @@ async fn writes_a_free_letter() {
     assert_eq!(row[4..7], ["–", "–", "nicht nötig"]);
 }
 
+/// Die Ansprache kommt vom Mietverhältnis und gilt für Brief und Mail, im Formular wechselt die
+/// Anrede gleich mit
+#[tokio::test]
+async fn addresses_tenants_personally() {
+    let s = open(TestDb::with_sample_data()).await;
+    s.db.run(
+        "UPDATE rent_check.contracts SET informal = true WHERE id = 3;
+         UPDATE mail.status SET configured = true",
+    );
+    let formal = s.form(4, "frei").await;
+    assert_eq!(formal.get("ansprache"), "sie");
+    let mut form = s.form(3, "frei").await;
+    form.set("betreff", "Wartung")
+        .set("freitext", "am Montag kommt die Firma Muster.");
+    let greeting = form.get("anrede").to_owned();
+    assert!(greeting.starts_with("Hallo Jonas"), "{greeting}");
+    assert_eq!(
+        (form.get("ansprache"), form.get("gruss")),
+        ("du", "Viele Grüße")
+    );
+
+    form.set("ansprache", "sie");
+    let changed = s.act(&form, "vorschau").await.form(&form.action);
+    assert!(changed.get("anrede").contains("Berg"));
+    assert!(!changed.get("anrede").starts_with("Hallo"));
+    assert_eq!(changed.get("gruss"), "Mit freundlichen Grüßen");
+    let mut changed = changed;
+    changed.set("ansprache", "du");
+    let back = s.act(&changed, "vorschau").await.form(&form.action);
+    assert_eq!(back.get("anrede"), greeting);
+
+    s.write(&back).await;
+    assert!(s.tex(1).await.contains(&greeting));
+    let page = s.browser.get("/objekte/schreiben/1").await.ok();
+    let send = page.form("/objekte/schreiben/1/mail");
+    s.browser.submit(&send).await.redirect();
+    let body: String =
+        s.db.get("SELECT body FROM mail.messages WHERE service = 'rent_letters'");
+    assert!(body.starts_with(&greeting), "{body}");
+    assert!(body.contains("anbei erhältst du") && body.contains("Viele Grüße"));
+
+    // Eine eigene Vorlage von vorher schreibt weiter „Sie“, das Programm sagt es
+    let path = "/objekte/schreiben/vorlagen/staffel.tex";
+    s.browser
+        .upload(path, "staffel.tex", b"Ihre Miete steigt.")
+        .await
+        .redirect();
+    let page = s.act(&s.form(3, "staffel").await, "pruefen").await;
+    page.shows("staffel.tex");
+}
+
 /// Jonas Berg (3) schuldet zwei Mieten, die vorletzte zum Teil
 fn owes(s: &Service) {
     s.db.run(&format!(

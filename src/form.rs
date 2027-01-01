@@ -1,5 +1,6 @@
 //! Eingaben für ein Schreiben, ihre Prüfung nach den Regeln des BGB und die Daten für die Vorlage.
 
+use common::tone::Tone;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -268,6 +269,9 @@ pub struct Input {
     /// Sprache des Schreibens: "de" oder "en", leer = de
     #[serde(default)]
     pub sprache: String,
+    /// Ansprache: "sie", "du" oder "ihr", leer = sie
+    #[serde(default)]
+    pub ansprache: String,
     pub mietspiegel: String,
     pub mietspiegel_qualifiziert: String,
     pub einordnung: String,
@@ -408,6 +412,31 @@ impl Input {
         }
     }
 
+    pub fn tone(&self) -> Tone {
+        Tone::parse(&self.ansprache)
+    }
+
+    /// Passt vorgeschlagene Anrede und Grußformel an, wenn im Formular Sprache oder Ansprache
+    /// gewechselt haben. Selbst geschriebene bleiben.
+    pub fn follow_tone(&mut self, contract: &Contract) {
+        if let Some(greeting) = self.tone().adjusted_greeting(
+            &self.anrede,
+            &contract.addressees,
+            &contract.tenant,
+            self.language(),
+        ) {
+            self.anrede = greeting;
+            // Das Schreiben war bis eben persönlich, dann war es auch der Gruß
+            let personal = ["de", "en"].map(|language| Tone::Single.closing(language));
+            if !self.tone().is_personal() && personal.contains(&self.gruss.trim()) {
+                self.gruss = self.tone().closing(self.language()).into();
+            }
+        }
+        if !self.gruss.trim().is_empty() {
+            self.gruss = closing(self);
+        }
+    }
+
     /// Vorschlag für ein neues Schreiben: aus dem letzten Schreiben zum selben Mietverhältnis,
     /// sonst aus Mietverhältnis und Stammdaten. `last_same_kind` ist das letzte Schreiben der
     /// Art, bei einer Indexmiete auch eine Indexvereinbarung.
@@ -421,9 +450,10 @@ impl Input {
         let month = today.first_of_month();
         let mut input = Self {
             empfaenger: contract.recipient(),
-            anrede: contract.greeting(&contract.language),
+            anrede: contract.greeting(contract.tone(), &contract.language),
             mietsache: contract.description_in(&contract.language),
             sprache: contract.language.clone(),
+            ansprache: contract.tone().code().into(),
             datum: today.iso(),
             zugang: today.add_days(3).iso(),
             // Eine Vereinbarung gilt erst mit der Unterschrift des Mieters
@@ -445,9 +475,12 @@ impl Input {
         if let Some(last) = last {
             input.empfaenger.clone_from(&last.empfaenger);
             // Anrede und Mietsache sind sprachabhängig
-            // Eine selbst geschriebene Anrede bleibt, die allgemeine nicht
             if last.language() == input.language() && !is_generic_greeting(&last.anrede) {
-                input.anrede.clone_from(&last.anrede);
+                // Eine selbst geschriebene Anrede bleibt, die allgemeine nicht und auch keine aus
+                // einer anderen Ansprache
+                if last.tone() == input.tone() {
+                    input.anrede.clone_from(&last.anrede);
+                }
                 // Ein freies Schreiben kann ohne Mietsache sein
                 if !last.mietsache.trim().is_empty() {
                     input.mietsache.clone_from(&last.mietsache);
@@ -472,6 +505,8 @@ impl Input {
                     let keep = Self {
                         empfaenger: input.empfaenger.clone(),
                         anrede: input.anrede.clone(),
+                        sprache: input.sprache.clone(),
+                        ansprache: input.ansprache.clone(),
                         mietsache: input.mietsache.clone(),
                         vertrag_vom: input.vertrag_vom.clone(),
                         datum: input.datum.clone(),
@@ -555,7 +590,7 @@ impl Input {
                 input.mod_angekuendigt = "ja".into();
             }
             Kind::Free => {
-                input.gruss = default_closing(&contract.language).into();
+                input.gruss = input.tone().closing(&contract.language).into();
             }
             Kind::Reminder => overdue::prefill(&mut input, contract),
             Kind::Deposit => deposit::prefill(&mut input, contract),
@@ -594,24 +629,19 @@ impl Input {
     }
 }
 
-/// Grußformel, wenn keine eigene eingetragen ist
-fn default_closing(language: &str) -> &'static str {
-    if language == "en" {
-        "Yours sincerely"
-    } else {
-        "Mit freundlichen Grüßen"
-    }
-}
-
-/// Die Grußformel des freien Schreibens: eine eigene bleibt, die allgemeine folgt der Sprache
+/// Die Grußformel des freien Schreibens: Eine eigene bleibt, die übliche folgt Sprache und
+/// Ansprache
 fn closing(input: &Input) -> String {
     let text = input.gruss.trim();
+    let usual = |tone: Tone, language: &str| text == tone.closing(language);
+    // „Viele Grüße“ geht auch mit „Sie“
+    let other_language = if input.language() == "en" { "de" } else { "en" };
     if text.is_empty()
-        || ["de", "en"]
-            .iter()
-            .any(|lang| text == default_closing(lang))
+        || usual(Tone::Formal, "de")
+        || usual(Tone::Formal, "en")
+        || usual(Tone::Single, other_language)
     {
-        default_closing(input.language()).to_owned()
+        input.tone().closing(input.language()).to_owned()
     } else {
         text.to_owned()
     }
@@ -977,6 +1007,7 @@ pub fn evaluate(kind: Kind, input: &Input, contract: &Contract, sender: &Sender)
     let language = input.language();
     let mut context = json!({
         "sprache": language,
+        "ansprache": input.tone().code(),
         "art": kind.slug(),
         "datum": date.iso(),
         "ort": sender.city.trim(),
@@ -1285,6 +1316,7 @@ fn free(
     );
     let context = json!({
         "sprache": input.language(),
+        "ansprache": input.tone().code(),
         "art": Kind::Free.slug(),
         "datum": date.iso(),
         "ort": place,
@@ -3143,6 +3175,7 @@ pub mod sample {
             lease_date: String::new(),
             clause: String::new(),
             language: "de".into(),
+            informal: false,
             addressees: Vec::new(),
             comparables: Vec::new(),
             modernizations: Vec::new(),
@@ -4017,19 +4050,28 @@ mod tests {
     #[test]
     fn personal_greeting() {
         let mut contract = sample::contract();
-        assert_eq!(contract.greeting("de"), "Guten Tag Erika & Max Mustermann,");
+        let greeting =
+            |contract: &Contract, language: &str| contract.greeting(contract.tone(), language);
+        assert_eq!(
+            greeting(&contract, "de"),
+            "Guten Tag Erika & Max Mustermann,"
+        );
         contract.addressees = vec![
             ("Frau".into(), "Erika".into(), "Mustermann".into()),
             ("Herr".into(), "Max".into(), "Mustermann".into()),
         ];
         assert_eq!(
-            contract.greeting("de"),
+            greeting(&contract, "de"),
             "Sehr geehrte Frau Mustermann, sehr geehrter Herr Mustermann,"
         );
         assert_eq!(
-            contract.greeting("en"),
+            greeting(&contract, "en"),
             "Dear Ms Mustermann, Dear Mr Mustermann,"
         );
+        contract.informal = true;
+        assert_eq!(contract.tone(), Tone::Several);
+        assert_eq!(greeting(&contract, "de"), "Hallo Erika und Max,");
+        contract.informal = false;
         // Die allgemeine Anrede eines früheren Schreibens wird nicht übernommen
         let last = Input {
             anrede: "Sehr geehrte Damen und Herren,".into(),
@@ -4059,6 +4101,127 @@ mod tests {
             input.mietsache
         );
         assert_eq!(Kind::Index.template_in("en"), "index.en.tex");
+    }
+
+    #[test]
+    fn tone_follows_contract_and_form() {
+        let mut contract = sample::contract();
+        contract.addressees = vec![("Frau".into(), "Erika".into(), "Muster".into())];
+        contract.informal = true;
+        // Die förmliche Anrede des letzten Schreibens passt nicht mehr, die Mietsache schon
+        let last = Input {
+            anrede: "Sehr geehrte Frau Muster,".into(),
+            mietsache: "Wohnung 3".into(),
+            ..Input::default()
+        };
+        let mut input = Input::prefill(Kind::Free, &contract, Some(&last), None);
+        assert_eq!(input.tone(), Tone::Single);
+        assert_eq!(
+            (input.anrede.as_str(), input.gruss.as_str()),
+            ("Hallo Erika,", "Viele Grüße")
+        );
+        assert_eq!(input.mietsache, "Wohnung 3");
+        // Eine selbst geschriebene aus einem persönlichen Schreiben bleibt
+        let last = Input {
+            anrede: "Liebe Erika,".into(),
+            ansprache: "du".into(),
+            ..Input::default()
+        };
+        let next = Input::prefill(Kind::Comparable, &contract, Some(&last), None);
+        assert_eq!(next.anrede, "Liebe Erika,");
+
+        // Im Formular gewechselt
+        input.sprache = "en".into();
+        input.follow_tone(&contract);
+        assert_eq!(
+            (input.anrede.as_str(), input.gruss.as_str()),
+            ("Dear Erika,", "Kind regards")
+        );
+        input.sprache = "de".into();
+        input.ansprache = "sie".into();
+        input.follow_tone(&contract);
+        assert_eq!(
+            (input.anrede.as_str(), input.gruss.as_str()),
+            ("Sehr geehrte Frau Muster,", "Mit freundlichen Grüßen")
+        );
+        input.anrede = "Liebe Frau Muster,".into();
+        input.gruss = "Herzlich".into();
+        input.follow_tone(&contract);
+        assert_eq!(
+            (input.anrede.as_str(), input.gruss.as_str()),
+            ("Liebe Frau Muster,", "Herzlich")
+        );
+    }
+
+    /// Nach dem Briefkopf: kein „Sie“ in persönlichen Schreiben, kein „du“ in förmlichen
+    #[test]
+    fn letters_keep_to_one_tone() {
+        let templates =
+            common::tex::Templates::new("/nicht/vorhanden".into(), &crate::tex::TEMPLATES);
+        let words = |tex: &str| -> Vec<String> {
+            let body = tex.split_once(r"\opening").unwrap().1;
+            // Sätze über die Miete oder die Vorauszahlung: „Sie“ ist dort niemand
+            let body = body
+                .replace("unberührt: Sie ist", "")
+                .replace("(Indexmiete). Sie beträgt", "");
+            body.split(|c: char| !c.is_alphabetic())
+                .map(str::to_owned)
+                .collect()
+        };
+        let formal = ["Sie", "Ihnen", "Ihr", "Ihre", "Ihren", "Ihrem", "Ihrer"];
+        let single = [
+            "du", "dich", "dir", "dein", "deine", "deiner", "Du", "Dein", "Deine",
+        ];
+        let several = [
+            "ihr", "euch", "euer", "eure", "eurer", "Ihr", "Euer", "Eure",
+        ];
+        for kind in Kind::ALL {
+            for (input, mut contract) in sample::cases(kind) {
+                contract.addressees = vec![
+                    ("Frau".into(), "Erika".into(), "Mustermann".into()),
+                    ("Herr".into(), "Max".into(), "Mustermann".into()),
+                ];
+                for tone in Tone::ALL {
+                    let mut input = Input {
+                        ansprache: tone.code().into(),
+                        anrede: contract.greeting(Tone::Formal, "de"),
+                        freitext: "Ein Text ohne Anrede".into(),
+                        ..input.clone()
+                    };
+                    input.follow_tone(&contract);
+                    let outcome = evaluate(kind, &input, &contract, &sample::sender());
+                    let context = outcome.draft.unwrap().context;
+                    let tex = templates.render(kind.template(), &context, None).unwrap();
+                    let words = words(&tex);
+                    let found = |list: &[&str]| -> Vec<String> {
+                        let found = words.iter().filter(|word| list.contains(&word.as_str()));
+                        found.cloned().collect()
+                    };
+                    let expected = tone.pick(
+                        "Sehr geehrte Frau Mustermann, sehr geehrter Herr Mustermann,",
+                        "Hallo Erika und Max,",
+                        "Hallo Erika und Max,",
+                    );
+                    assert!(tex.contains(expected), "{kind:?}");
+                    assert!(tex.contains(tone.closing("de")), "{kind:?}");
+                    let wrong: Vec<String> = match tone {
+                        Tone::Formal => [found(&single), found(&["euch", "euer", "eure"])],
+                        Tone::Single => [found(&formal), found(&several)],
+                        Tone::Several => [found(&formal[..2]), found(&single)],
+                    }
+                    .concat();
+                    assert!(wrong.is_empty(), "{kind:?} {tone:?}: {wrong:?}");
+                    if kind != Kind::Free {
+                        let own = match tone {
+                            Tone::Formal => found(&formal),
+                            Tone::Single => found(&single),
+                            Tone::Several => found(&several),
+                        };
+                        assert!(!own.is_empty(), "{kind:?} {tone:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

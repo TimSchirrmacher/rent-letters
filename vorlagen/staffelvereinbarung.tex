@@ -5,7 +5,7 @@
    ausgeschlossen. Wirksam erst mit der Unterschrift des Mieters. #>
 <% block betreff %>Vereinbarung einer Staffelmiete<% endblock %>
 <% block inhalt %>
-wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Staffelmiete zu vereinbaren (§~557a BGB). Statt späterer Erhöhungen bis zur ortsüblichen Vergleichsmiete steht die Nettokaltmiete damit für die nächsten Jahre fest:
+wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> << an("Ihnen", "dir", "euch") >> vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Staffelmiete zu vereinbaren (§~557a BGB). Statt späterer Erhöhungen bis zur ortsüblichen Vergleichsmiete steht die Nettokaltmiete damit für die nächsten Jahre fest:
 
 \begin{center}
 \small
@@ -23,9 +23,9 @@ bisher & << miete.alt|euro >> &<% if staffel.spalten %><% for teil in miete.teil
 
 <% if not staffel.spalten %>Die Komponenten der Nettokaltmiete im Monat: <% for teil in miete.teile[1:] if teil.neu %><< teil.name >> << teil.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %><% if miete.nebenkosten_aufgeteilt %>Die Betriebskosten setzen sich derzeit zusammen aus: <% for posten in miete.nebenkosten if posten.neu %><< posten.name >> << posten.neu|euro >><% if not loop.last %>, <% endif %><% endfor %>. <% endif %>Die Staffel betrifft nur die Nettokaltmiete<% set bleibend = miete.teile[1:]|selectattr("neu")|list %><% if bleibend %>; die Beträge für << bleibend|map(attribute="name")|join(", ") >> bleiben gleich, die Änderung entfällt auf die Wohnung<% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt: Sie ist mit dem heutigen Betrag angesetzt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Während der Laufzeit der Staffelmiete<% if staffel.bis %> bis einschließlich << staffel.bis|monat >><% endif %> sind andere Mieterhöhungen ausgeschlossen, auch nach einer Modernisierung (§~557a Abs.~2 BGB). Danach gelten wieder die gesetzlichen Regeln.
 
-Was bedeutet das für Sie? Sie wissen schon heute, welche Miete Sie in jedem Jahr der Laufzeit zahlen, und können fest damit planen. Steigen die Mieten in der Umgebung stärker, ändert das an Ihrer Miete nichts. Und auch wenn << "wir" if absender.mehrere else "ich" >> in dieser Zeit am Haus modernisiere<< "n" if absender.mehrere else "" >>, kommt keine zusätzliche Erhöhung auf Sie zu.
+Was bedeutet das für << an("Sie? Sie wissen schon heute, welche Miete Sie", "dich? Du weißt schon heute, welche Miete du", "euch? Ihr wisst schon heute, welche Miete ihr") >> in jedem Jahr der Laufzeit << an("zahlen, und können", "zahlst, und kannst", "zahlt, und könnt") >> fest damit planen. Steigen die Mieten in der Umgebung stärker, ändert das an << an("Ihrer", "deiner", "eurer") >> Miete nichts. Und auch wenn << "wir" if absender.mehrere else "ich" >> in dieser Zeit am Haus modernisiere<< "n" if absender.mehrere else "" >>, kommt keine zusätzliche Erhöhung auf << an("Sie", "dich", "euch") >> zu.
 
-Wenn Sie einverstanden sind, unterschreiben Sie bitte beide Ausfertigungen der beigefügten Vereinbarung und senden Sie << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit Ihrer Unterschrift gilt die Staffelmiete.
+Wenn << an("Sie einverstanden sind, unterschreiben Sie", "du einverstanden bist, unterschreibe", "ihr einverstanden seid, unterschreibt") >> bitte beide Ausfertigungen der beigefügten Vereinbarung und << an("senden Sie", "sende", "sendet") >> << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit << an("Ihrer", "deiner", "eurer") >> Unterschrift gilt die Staffelmiete.
 <% endblock %>
 <% block anlagen %>
 \setkomavar*{enclseparator}{Anlage<% if anlagen %>n<% endif %>}

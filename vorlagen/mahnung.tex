@@ -6,11 +6,11 @@
 <% block inhalt %>
 <% set wir = absender.mehrere %>
 <% if mahnung.stufe == "erinnerung" %>
-sicher ist es Ihrer Aufmerksamkeit entgangen: Der folgende Betrag ist bei << "uns" if wir else "mir" >> noch nicht eingegangen.
+sicher ist es << an("Ihrer", "deiner", "eurer") >> Aufmerksamkeit entgangen: Der folgende Betrag ist bei << "uns" if wir else "mir" >> noch nicht eingegangen.
 <% elif mahnung.stufe == "mahnung" %>
-<% if mahnung.bezug %>auf << "unser" if wir else "mein" >> Schreiben vom << mahnung.bezug|datum >> ist noch kein vollständiger Ausgleich eingegangen.<% else %>der folgende Betrag ist trotz Fälligkeit nicht eingegangen.<% endif %> Sie sind damit in Verzug.
+<% if mahnung.bezug %>auf << "unser" if wir else "mein" >> Schreiben vom << mahnung.bezug|datum >> ist noch kein vollständiger Ausgleich eingegangen.<% else %>der folgende Betrag ist trotz Fälligkeit nicht eingegangen.<% endif %> << an("Sie sind", "Du bist", "Ihr seid") >> damit in Verzug.
 <% else %>
-<% if mahnung.bezug %>auch nach << "unserem" if wir else "meinem" >> Schreiben vom << mahnung.bezug|datum >> ist der Rückstand nicht ausgeglichen.<% else %>der folgende Betrag ist trotz Fälligkeit nicht eingegangen.<% endif %> Sie sind damit weiterhin in Verzug.
+<% if mahnung.bezug %>auch nach << "unserem" if wir else "meinem" >> Schreiben vom << mahnung.bezug|datum >> ist der Rückstand nicht ausgeglichen.<% else %>der folgende Betrag ist trotz Fälligkeit nicht eingegangen.<% endif %> << an("Sie sind", "Du bist", "Ihr seid") >> damit weiterhin in Verzug.
 <% endif %>
 
 
@@ -38,11 +38,11 @@ Zu zahlen & & & \textbf{<< mahnung.gesamt|euro >>} \\
 Die Verzugszinsen liegen fünf Prozentpunkte über dem Basiszinssatz (§~288 Abs.~1 BGB) und sind ab dem Tag nach der Fälligkeit berechnet. Bis zur Zahlung kommen weitere hinzu.
 <% endif %>
 
-Bitte überweisen Sie << mahnung.gesamt|euro >> bis zum \textbf{<< mahnung.frist|datum >>}<% if absender.iban %> auf das Konto mit der IBAN << absender.iban >><% endif %>.<% if mahnung.stufe != "letzte" %> Hat sich Ihre Zahlung mit diesem Schreiben überschnitten, betrachten Sie es bitte als erledigt.<% endif %>
+Bitte << an("überweisen Sie", "überweise", "überweist") >> << mahnung.gesamt|euro >> bis zum \textbf{<< mahnung.frist|datum >>}<% if absender.iban %> auf das Konto mit der IBAN << absender.iban >><% endif %>.<% if mahnung.stufe != "letzte" %> Hat sich << an("Ihre", "deine", "eure") >> Zahlung mit diesem Schreiben überschnitten, << an("betrachten Sie", "betrachte", "betrachtet") >> es bitte als erledigt.<% endif %>
 <% if mahnung.stufe == "erinnerung" %>
 
 
-Können Sie gerade nicht zahlen, melden Sie sich bitte bei << "uns" if wir else "mir" >>, damit wir eine Lösung finden.
+<< an("Können Sie gerade nicht zahlen, melden Sie sich", "Kannst du gerade nicht zahlen, melde dich", "Könnt ihr gerade nicht zahlen, meldet euch") >> bitte bei << "uns" if wir else "mir" >>, damit wir eine Lösung finden.
 <% elif mahnung.stufe == "letzte" %>
 
 

@@ -66,16 +66,21 @@
     <legend>Brief</legend>
     <div class="fields">
       <label class="wide">Empfänger mit Anschrift, eine Zeile je Zeile im Fenster <textarea name="empfaenger" rows="4" required>{{ input.empfaenger }}</textarea></label>
-      <label class="wide">Anrede <input name="anrede" value="{{ input.anrede }}" maxlength="200" required></label>
+      <label class="wide" id="anrede">Anrede <input name="anrede" value="{{ input.anrede }}" maxlength="200" required></label>
       {% if art == "frei" %}
       <label class="wide"><span>Mietsache unter dem Betreff (optional)<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Steht als zweite Zeile unter dem Betreff. Leer: das Schreiben hat nur den Betreff.</span></span></span><input name="mietsache" value="{{ input.mietsache }}" maxlength="300"></label>
       {% else %}
       <label class="wide">Mietsache <input name="mietsache" value="{{ input.mietsache }}" maxlength="300" required></label>
       {% endif %}
-      <label><span>Sprache<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vorgeschlagen ist die Sprache des Mietverhältnisses in der Eingangskontrolle. Englische Schreiben nutzen die Vorlagen *.en.tex; Anrede und Mietsache bitte passend eintragen.</span></span></span>
-        <select name="sprache">
+      <label><span>Sprache<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vorgeschlagen ist die Sprache des Mietverhältnisses in der Eingangskontrolle. Englische Schreiben nutzen die Vorlagen *.en.tex. Die Anrede wechselt mit, die Mietsache bitte passend eintragen.</span></span></span>
+        <select name="sprache" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#anrede" hx-target="#anrede" hx-swap="outerHTML"{% if art == "frei" %} hx-select-oob="#gruss"{% endif %}>
           <option value="de"{% if input.sprache != "en" %} selected{% endif %}>Deutsch</option>
           <option value="en"{% if input.sprache == "en" %} selected{% endif %}>Englisch</option>
+        </select>
+      </label>
+      <label><span>Ansprache<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Vorgeschlagen ist die Ansprache des Mietverhältnisses in der Eingangskontrolle. Anrede, Text, Gruß und die Mail dazu richten sich danach.</span><span>Eine selbst geschriebene Anrede bleibt stehen. Eigene Texte wie der freie Text oder ein zusätzlicher Absatz ändern sich nicht.</span></span></span></span>
+        <select name="ansprache" hx-post="{{ action }}" hx-trigger="change" hx-vals='{"aktion": "vorschau"}' hx-select="#anrede" hx-target="#anrede" hx-swap="outerHTML"{% if art == "frei" %} hx-select-oob="#gruss"{% endif %}>
+          {% for (value, label) in tones %}<option value="{{ value }}"{% if input.tone().code() == *value %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
       </label>
       {% if art == "frei" %}
@@ -102,7 +107,7 @@
     <div class="fields">
       <label class="wide">Betreff <input name="betreff" value="{{ input.betreff }}" maxlength="200" required></label>
       <label class="wide"><span>Text<span class="help" tabindex="0">?<span class="help-text" role="tooltip"><span>Der Text nach der Anrede. Eine Leerzeile beginnt einen neuen Absatz, ein einfacher Zeilenumbruch bleibt ein Umbruch.</span><span>Zeilen, die mit „- “ beginnen, werden zur Aufzählung. Sonderzeichen wie %, &amp;, $ oder # erscheinen so, wie sie hier stehen.</span></span></span></span><textarea name="freitext" rows="12" required>{{ input.freitext }}</textarea></label>
-      <label class="wide"><span>Grußformel<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vor der Unterschrift. Leer oder „Mit freundlichen Grüßen“: der übliche Gruß in der Sprache des Schreibens.</span></span></span><input name="gruss" value="{{ input.gruss }}" maxlength="200"></label>
+      <label class="wide" id="gruss"><span>Grußformel<span class="help" tabindex="0">?<span class="help-text" role="tooltip">Vor der Unterschrift. Leer oder „Mit freundlichen Grüßen“: der übliche Gruß in Sprache und Ansprache des Schreibens.</span></span></span><input name="gruss" value="{{ input.gruss }}" maxlength="200"></label>
     </div>
   </fieldset>
   {% else if art == "kaution" %}

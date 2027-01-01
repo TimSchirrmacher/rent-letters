@@ -7,6 +7,9 @@
   prozent, flaeche, datum, datum_lang, monat, zeilen, absaetze, text. Alle Variablen: README.
   Anweisungen am besten auf eine eigene Zeile: Steht <% … %> am Ende einer Zeile mit Text,
   entfällt der Zeilenumbruch danach, und eine Leerzeile trennt dann keinen Absatz mehr.
+
+  Ansprache: an("Ihre", "deine", "eure") wählt den Text für „Sie“, „du“ oder „ihr“ (mehrere
+  Mieter), die Variable ansprache ist sie, du oder ihr.
 #>
 \documentclass[
   version=last,
@@ -61,7 +64,7 @@
 << zusatz|absaetze >>
 <% endif %>
 
-\closing{<% block gruss %>Mit freundlichen Grüßen<% endblock %>}
+\closing{<% block gruss %><< an("Mit freundlichen Grüßen", "Viele Grüße", "Viele Grüße") >><% endblock %>}
 <% block anlagen %>
 <% if anlagen %>
 \setkomavar*{enclseparator}{Anlage<% if anlagen|length > 1 %>n<% endif %>}

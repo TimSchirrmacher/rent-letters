@@ -6,14 +6,14 @@
 <% set wir = absender.mehrere %>
 <% set mir = "uns" if wir else "mir" %>
 <% if kaution.ende %>
-Ihr Mietverhältnis ist zum << kaution.ende|datum >> beendet<% if kaution.rueckgabe %>, die Wohnung haben Sie am << kaution.rueckgabe|datum >> zurückgegeben<% endif %>.
+<< an("Ihr", "Dein", "Euer") >> Mietverhältnis ist zum << kaution.ende|datum >> beendet<% if kaution.rueckgabe %>, die Wohnung << an("haben Sie", "hast du", "habt ihr") >> am << kaution.rueckgabe|datum >> zurückgegeben<% endif %>.
 <% endif %>
 <% if kaution.art == "money" %>
-Über Ihre Kaution << "rechnen wir" if wir else "rechne ich" >> wie folgt ab:
+Über << an("Ihre", "deine", "eure") >> Kaution << "rechnen wir" if wir else "rechne ich" >> wie folgt ab:
 <% elif kaution.abzuege %>
-Gegen Sie bestehen noch folgende Forderungen:
+Gegen << an("Sie", "dich", "euch") >> bestehen noch folgende Forderungen:
 <% else %>
-Forderungen gegen Sie bestehen nicht mehr.
+Forderungen gegen << an("Sie", "dich", "euch") >> bestehen nicht mehr.
 <% endif %>
 <% if kaution.art == "money" or kaution.abzuege %>
 
@@ -45,25 +45,25 @@ Auszahlung & \textbf{<< kaution.auszahlung|euro >>} \\
 <% if kaution.einbehalt %>
 
 
-Den Einbehalt << "behalten wir" if wir else "behalte ich" >> zurück<% if kaution.einbehalt_grund %>: << kaution.einbehalt_grund >><% else %>, bis die Betriebskosten für Ihr letztes Mietjahr abgerechnet sind<% endif %>. Danach << "rechnen wir" if wir else "rechne ich" >> auch darüber ab.
+Den Einbehalt << "behalten wir" if wir else "behalte ich" >> zurück<% if kaution.einbehalt_grund %>: << kaution.einbehalt_grund >><% else %>, bis die Betriebskosten für << an("Ihr", "dein", "euer") >> letztes Mietjahr abgerechnet sind<% endif %>. Danach << "rechnen wir" if wir else "rechne ich" >> auch darüber ab.
 <% endif %>
 <% if kaution.nachzahlung %>
 
 
-Bitte überweisen Sie << kaution.nachzahlung|euro >> bis zum \textbf{<< kaution.frist|datum >>}<% if absender.iban %> auf das Konto mit der IBAN \mbox{<< absender.iban >>}<% endif %>.
+Bitte << an("überweisen Sie", "überweise", "überweist") >> << kaution.nachzahlung|euro >> bis zum \textbf{<< kaution.frist|datum >>}<% if absender.iban %> auf das Konto mit der IBAN \mbox{<< absender.iban >>}<% endif %>.
 <% elif kaution.auszahlung %>
 
 
 <% if kaution.iban %>
-Die Auszahlung << "überweisen wir" if wir else "überweise ich" >> in den nächsten Tagen auf Ihr Konto mit der IBAN \mbox{<< kaution.iban >>}.
+Die Auszahlung << "überweisen wir" if wir else "überweise ich" >> in den nächsten Tagen auf << an("Ihr", "dein", "euer") >> Konto mit der IBAN \mbox{<< kaution.iban >>}.
 <% else %>
-Bitte nennen Sie << mir >> Ihre Bankverbindung, dann << "überweisen wir" if wir else "überweise ich" >> die Auszahlung.
+Bitte << an("nennen Sie", "nenne", "nennt") >> << mir >> << an("Ihre", "deine", "eure") >> Bankverbindung, dann << "überweisen wir" if wir else "überweise ich" >> die Auszahlung.
 <% endif %>
 <% endif %>
 <% if kaution.art == "guarantee" and not kaution.nachzahlung %>
 
 
-Aus der Bürgschaft << "stellen wir" if wir else "stelle ich" >> keine Ansprüche mehr. Die Urkunde erhalten Sie mit diesem Schreiben zurück.
+Aus der Bürgschaft << "stellen wir" if wir else "stelle ich" >> keine Ansprüche mehr. Die Urkunde << an("erhalten Sie", "erhältst du", "erhaltet ihr") >> mit diesem Schreiben zurück.
 <% elif kaution.art == "pledge" and not kaution.nachzahlung %>
 
 

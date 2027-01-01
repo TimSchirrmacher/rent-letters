@@ -9,7 +9,7 @@
 <% set foerderung = m.heizung == "foerderung" %>
 <% block betreff %>Mieterhöhung nach Modernisierung (<% if m.vereinfacht and foerderung %>§§~559e, 559c<% elif m.vereinfacht %>§~559c<% elif foerderung %>§~559e<% else %>§~559<% endif %> BGB)<% endblock %>
 <% block inhalt %>
-<< "wir haben" if absender.mehrere else "ich habe" >><% if modernisierung.abschluss %> bis zum << modernisierung.abschluss|datum >><% endif %> folgende Modernisierungsmaßnahmen abgeschlossen<% if vertrag_vom %>, die auch Ihre Wohnung aus dem Mietvertrag vom << vertrag_vom|datum >> betreffen<% endif %>:
+<< "wir haben" if absender.mehrere else "ich habe" >><% if modernisierung.abschluss %> bis zum << modernisierung.abschluss|datum >><% endif %> folgende Modernisierungsmaßnahmen abgeschlossen<% if vertrag_vom %>, die auch << an("Ihre", "deine", "eure") >> Wohnung aus dem Mietvertrag vom << vertrag_vom|datum >> betreffen<% endif %>:
 \begin{itemize}
 <% for massnahme in modernisierung.massnahmen %>
 \item << massnahme >>
@@ -55,7 +55,7 @@ davon die Hälfte (§~559f Abs.~2 BGB) & << m.umlagefaehig|euro >> \\
 \midrule
 umlagefähige Kosten & << modernisierung.umlagefaehig|euro >> \\
 <% if modernisierung.flaeche_gesamt %>
-Anteil Ihrer Wohnung: << modernisierung.flaeche|zahl >>~m² von << modernisierung.flaeche_gesamt|zahl >>~m² & << modernisierung.anteil|euro >> \\
+Anteil << an("Ihrer", "deiner", "eurer") >> Wohnung: << modernisierung.flaeche|zahl >>~m² von << modernisierung.flaeche_gesamt|zahl >>~m² & << modernisierung.anteil|euro >> \\
 <% endif %>
 davon << m.satz >>~\% im Jahr & << modernisierung.jaehrlich|euro >> \\
 im Monat & << modernisierung.monatlich|euro >> \\
@@ -68,9 +68,9 @@ Erhöhung im Monat & \textbf{<< miete.erhoehung|euro >>} \\
 \end{tabular}
 \end{center}
 
-<% if modernisierung.gekappt %>Nach <% if m.kappung_heizung %><< "§~559e Abs.~3"|safe if foerderung else "§~559 Abs.~3a Satz~3"|safe >> BGB darf die Miete nach dem Einbau einer Heizungsanlage<% else %>§~559 Abs.~3a BGB darf die Miete nach Modernisierungen<% endif %> innerhalb von sechs Jahren um höchstens << modernisierung.kappung_qm|euro >> je Quadratmeter Wohnfläche im Monat steigen, für Ihre Wohnung also um << modernisierung.kappung|euro >><% if modernisierung.bisher_umgelegt %>; davon sind << modernisierung.bisher_umgelegt|euro >> schon ausgeschöpft<% endif %>. Die Erhöhung ist deshalb auf diesen Betrag begrenzt. <% endif %><% if modernisierung.flaeche_gesamt %>Die Kosten sind nach der Wohnfläche auf die betroffenen Wohnungen verteilt (§~559 Abs.~3 BGB). <% endif %>Belege zu den Kosten können Sie nach Absprache gern einsehen.
+<% if modernisierung.gekappt %>Nach <% if m.kappung_heizung %><< "§~559e Abs.~3"|safe if foerderung else "§~559 Abs.~3a Satz~3"|safe >> BGB darf die Miete nach dem Einbau einer Heizungsanlage<% else %>§~559 Abs.~3a BGB darf die Miete nach Modernisierungen<% endif %> innerhalb von sechs Jahren um höchstens << modernisierung.kappung_qm|euro >> je Quadratmeter Wohnfläche im Monat steigen, für << an("Ihre", "deine", "eure") >> Wohnung also um << modernisierung.kappung|euro >><% if modernisierung.bisher_umgelegt %>; davon sind << modernisierung.bisher_umgelegt|euro >> schon ausgeschöpft<% endif %>. Die Erhöhung ist deshalb auf diesen Betrag begrenzt. <% endif %><% if modernisierung.flaeche_gesamt %>Die Kosten sind nach der Wohnfläche auf die betroffenen Wohnungen verteilt (§~559 Abs.~3 BGB). <% endif %>Belege zu den Kosten << an("können Sie", "kannst du", "könnt ihr") >> nach Absprache gern einsehen.
 
-Die erhöhte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen (§~559b Abs.~2 BGB). Ihre monatliche Miete beträgt dann:
+Die erhöhte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen (§~559b Abs.~2 BGB). << an("Ihre", "Deine", "Eure") >> monatliche Miete beträgt dann:
 
 \begin{center}
 \begin{tabular}{@{}lrr@{}}
@@ -90,13 +90,13 @@ Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>}
 \end{tabular}
 \end{center}
 
-Bitte überweisen Sie ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und passen Sie einen Dauerauftrag rechtzeitig an.
+Bitte << an("überweisen Sie", "überweise", "überweist") >> ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und << an("passen Sie", "passe", "passt") >> einen Dauerauftrag rechtzeitig an.
 
 <% if m.vereinfacht and not m.heizung %>
 Im vereinfachten Verfahren findet eine Härtefallabwägung nach §~559 Abs.~4 BGB nicht statt (§~559c Abs.~1 Satz~3 BGB). Dafür sind Mieterhöhungen nach §~559 und §~559e BGB in den fünf Jahren nach Zugang dieses Schreibens grundsätzlich ausgeschlossen (§~559c Abs.~4 BGB).
 
 <% endif %>
 <% if m.kuendigungsrecht %>
-Nach §~561 BGB können Sie das Mietverhältnis wegen dieser Erhöhung bis zum Ablauf des zweiten Monats nach Zugang dieses Schreibens außerordentlich zum Ablauf des übernächsten Monats kündigen; die Erhöhung tritt dann nicht ein.
+Nach §~561 BGB << an("können Sie", "kannst du", "könnt ihr") >> das Mietverhältnis wegen dieser Erhöhung bis zum Ablauf des zweiten Monats nach Zugang dieses Schreibens außerordentlich zum Ablauf des übernächsten Monats kündigen; die Erhöhung tritt dann nicht ein.
 <% endif %>
 <% endblock %>

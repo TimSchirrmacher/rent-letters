@@ -5,7 +5,7 @@
 <% block inhalt %>
 <% if klausel %>in << klausel >> des Mietvertrags<% else %>im Mietvertrag<% endif %><% if vertrag_vom %> vom << vertrag_vom|datum >><% endif %> ist eine Staffelmiete vereinbart (§~557a BGB). Zum << ab|datum >> erhöht sich die monatliche Nettokaltmiete deshalb wie vereinbart von << miete.alt|euro >> auf << miete.neu|euro >>. Einer weiteren Erklärung oder Zustimmung bedarf es dafür nicht, dieses Schreiben dient nur der Erinnerung.
 
-Ab dem << ab|datum >> beträgt Ihre monatliche Miete damit:
+Ab dem << ab|datum >> beträgt << an("Ihre", "deine", "eure") >> monatliche Miete damit:
 
 \begin{center}
 \begin{tabular}{@{}lrr@{}}
@@ -25,7 +25,7 @@ Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>}
 \end{tabular}
 \end{center}
 
-Bitte überweisen Sie ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und passen Sie einen Dauerauftrag rechtzeitig an.
+Bitte << an("überweisen Sie", "überweise", "überweist") >> ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und << an("passen Sie", "passe", "passt") >> einen Dauerauftrag rechtzeitig an.
 <% if staffel.naechste %>
 
 Die nächste Staffel gilt ab dem << staffel.naechste.ab|datum >> mit einer Nettokaltmiete von << staffel.naechste.kaltmiete|euro >>.

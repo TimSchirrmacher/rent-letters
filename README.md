@@ -95,6 +95,8 @@ Filter:
 | `flaeche` | Hundertstel m² → `72,5 m²` |
 | `datum`, `datum_lang`, `monat` | `2027-03-01` → `01.03.2027`, `1. März 2027`, `März 2027` |
 
+Ansprache: `an("Ihre", "deine", "eure")` wählt den Text zur Ansprache des Schreibens, hier `<< an("Ihre", "deine", "eure") >> Vorauszahlung`. Eine eigene Vorlage ohne `an(…)` bleibt beim „Sie“, darauf weist das Programm beim Erzeugen eines persönlichen Schreibens hin.
+
 In englischen Schreiben (`sprache` = `en`) schreiben dieselben Filter englisch: `\euro{}1,234.56`, `1,234.56`, `121.4`, `5.28 %`, `72.5 m²`, `1 March 2027` (auch bei `datum`), `March 2027`.
 | `zeilen` | Text mit Zeilenumbrüchen → Zeilen mit `\\` |
 | `absaetze` | Leerzeilen trennen Absätze |
@@ -107,6 +109,7 @@ Variablen (Beträge in Cent, Daten als `JJJJ-MM-TT`):
 | `art` | `staffel`, `index`, `vergleich`, `staffelvereinbarung`, `indexvereinbarung`, `modernisierung`, `frei` oder `mahnung` |
 | `datum`, `zugang`, `ab` | Datum des Schreibens, Zugang beim Mieter, erster Tag der neuen Miete |
 | `ort` | Ort vor dem Datum: beim freien Schreiben aus dem Formular, sonst der Ort des Absenders |
+| `sprache`, `ansprache` | `de` oder `en`; `sie`, `du` oder `ihr` (mehrere Mieter). Vorbelegt aus dem Mietverhältnis in rent-check, im Formular änderbar |
 | `empfaenger`, `anrede`, `mietsache` | wie im Formular; `mietsache` steht unter dem Betreff und kann beim freien Schreiben leer sein |
 | `betreff`, `freitext`, `gruss` | freies Schreiben: Betreff, Text (mit Filter `text`) und Grußformel. Es gibt dort kein `miete` |
 | `mahnung.stufe`, `.titel`, `.bezug`, `.frist` | Zahlungserinnerung: `erinnerung`, `mahnung` oder `letzte`, der Betreff, das Datum des früheren Schreibens (oder leer) und die Zahlungsfrist. Auch hier gibt es kein `miete` |

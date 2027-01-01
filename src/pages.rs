@@ -9,6 +9,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use common::tone::Tone;
 use serde::Deserialize;
 use tokio_postgres::GenericClient;
 
@@ -514,6 +515,8 @@ struct FormPage {
     /// Nächste rechtliche Möglichkeit einer Erhöhung
     possible: String,
     input: Input,
+    /// Auswahl der Ansprache: Wert und Beschriftung
+    tones: [(&'static str, &'static str); 3],
     action: String,
     letter_id: Option<i32>,
     sender_ok: bool,
@@ -784,6 +787,7 @@ fn form_page(
         deduction_blank: deposit::rows(&[], true).remove(0),
         no_deposit: contract.deposit.kind.is_empty(),
         input,
+        tones: Tone::choices(),
         back: encode(&action),
         official: series
             .as_deref()
@@ -972,6 +976,7 @@ async fn submit(
     let sender = contract::sender(&**db).await?;
     drop(db);
     components::fill_names(&mut input.komponenten, &contract.unit_parts);
+    input.follow_tone(&contract);
     let sender_ok = sender.is_complete();
     // Neue Schreiben nur in einer Art, die zur Vertragsart passt
     if letter_id.is_none()
@@ -1008,13 +1013,35 @@ async fn submit(
         return form_page(kind, &contract, input, None, letter_id, sender_ok);
     }
     if input.aktion != "erzeugen" {
-        let outcome = form::evaluate(kind, &input, &contract, &sender);
+        let mut outcome = form::evaluate(kind, &input, &contract, &sender);
+        outcome
+            .warnings
+            .extend(formal_templates(state, kind, &input));
         return form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok);
     }
     match produce(state, &contract, &sender, kind, &input, letter_id, false).await? {
-        Ok((id, notice)) => Ok(redirect_with(&format!("{BASE}/{id}"), &notice)),
+        Ok((id, mut notice)) => {
+            for message in formal_templates(state, kind, &input) {
+                notice.push_str(&format!(" {message}"));
+            }
+            Ok(redirect_with(&format!("{BASE}/{id}"), &notice))
+        }
         Err(outcome) => form_page(kind, &contract, input, Some(outcome), letter_id, sender_ok),
     }
+}
+
+/// Eigene Vorlagen, die ein persönliches Schreiben trotzdem mit „Sie“ schreiben
+fn formal_templates(state: &Shared, kind: Kind, input: &Input) -> Vec<String> {
+    if !input.tone().is_personal() {
+        return Vec::new();
+    }
+    let frame = if input.language() == "en" {
+        "rahmen.en.tex"
+    } else {
+        "rahmen.tex"
+    };
+    let template = kind.template_in(input.language());
+    state.templates.formal_only(&[&template, frame])
 }
 
 /// Bis dann soll ein Schreiben beim Mieter sein: bei Index und Vergleichsmiete der Zugang,
@@ -2072,6 +2099,19 @@ async fn template_upload(
         }
         for (mut input, contract) in form::sample::cases(kind) {
             input.sprache = language.into();
+            // Die persönliche Fassung nur auf Fehler in der Vorlage prüfen, das PDF der formellen
+            for tone in [Tone::Single, Tone::Several] {
+                input.ansprache = tone.code().into();
+                let outcome = form::evaluate(kind, &input, &contract, &form::sample::sender());
+                let Some(draft) = outcome.draft else {
+                    continue;
+                };
+                let replaced = Some((name.as_str(), text.as_str()));
+                if let Err(message) = state.templates.render(&template, &draft.context, replaced) {
+                    return error(format!("{name}: {message}"));
+                }
+            }
+            input.ansprache = Tone::Formal.code().into();
             let outcome = form::evaluate(kind, &input, &contract, &form::sample::sender());
             let draft = outcome
                 .draft

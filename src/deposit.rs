@@ -214,11 +214,15 @@ pub fn summary(input: &Input) -> String {
     }
 }
 
-pub fn title(language: &str) -> &'static str {
-    if language == "en" {
+pub fn title(input: &Input) -> &'static str {
+    if input.language() == "en" {
         "Statement of your rental deposit"
     } else {
-        "Abrechnung Ihrer Kaution"
+        input.tone().pick(
+            "Abrechnung Ihrer Kaution",
+            "Abrechnung deiner Kaution",
+            "Abrechnung eurer Kaution",
+        )
     }
 }
 
@@ -333,6 +337,7 @@ pub fn evaluate(
         .collect();
     let context = json!({
         "sprache": input.language(),
+        "ansprache": input.tone().code(),
         "art": Kind::Deposit.slug(),
         "datum": date.iso(),
         "ort": sender.city.trim(),
@@ -350,7 +355,7 @@ pub fn evaluate(
         "objekt": contract.property,
         "absender": sender.context(),
         "kaution": {
-            "titel": title(input.language()),
+            "titel": title(input),
             "art": if money { "money" } else { input.kaution_art.as_str() },
             "ende": iso(end),
             "rueckgabe": iso(returned),

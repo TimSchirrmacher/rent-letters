@@ -43,7 +43,7 @@ Zeitraum & VPI & Veränderung & davon zählt \\
 \end{center}
 
 <% endif %>
-Die geänderte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen, frühestens ist das der Beginn des übernächsten Monats nach Zugang dieser Erklärung (§~557b Abs.~3 BGB). Ihre monatliche Miete beträgt dann:
+Die geänderte Miete ist ab dem \textbf{<< ab|datum >>} zu zahlen, frühestens ist das der Beginn des übernächsten Monats nach Zugang dieser Erklärung (§~557b Abs.~3 BGB). << an("Ihre", "Deine", "Eure") >> monatliche Miete beträgt dann:
 
 \begin{center}
 \begin{tabular}{@{}lrr@{}}
@@ -65,5 +65,5 @@ Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>}
 
 Die Miete ist seit dem << letzte_aenderung|datum >> unverändert, die Frist von einem Jahr nach §~557b Abs.~2 BGB ist also eingehalten. Die Indexwerte veröffentlicht das Statistische Bundesamt unter www.destatis.de.
 
-Bitte überweisen Sie ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und passen Sie einen Dauerauftrag rechtzeitig an.
+Bitte << an("überweisen Sie", "überweise", "überweist") >> ab << ab|monat >> den neuen Betrag<% if absender.iban %> wie bisher auf das Konto mit der IBAN << absender.iban >><% endif %> und << an("passen Sie", "passe", "passt") >> einen Dauerauftrag rechtzeitig an.
 <% endblock %>

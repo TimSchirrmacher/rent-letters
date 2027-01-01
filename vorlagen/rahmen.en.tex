@@ -62,7 +62,7 @@
 << zusatz|absaetze >>
 <% endif %>
 
-\closing{<% block gruss %>Yours sincerely<% endblock %>}
+\closing{<% block gruss %><< an("Yours sincerely", "Kind regards", "Kind regards") >><% endblock %>}
 <% block anlagen %>
 <% if anlagen %>
 \setkomavar*{enclseparator}{Enclosure<% if anlagen|length > 1 %>s<% endif %>}

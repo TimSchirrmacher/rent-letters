@@ -2,6 +2,7 @@
 //! rent_check_reader), Einheit und Anschrift aus den Stammdaten (properties_reader). Neue
 //! Sollmieten trägt der Service über die Rolle rent_check_amounts_writer ein.
 
+use common::tone::Tone;
 use tokio_postgres::GenericClient;
 
 use crate::{
@@ -43,6 +44,8 @@ pub struct Contract {
     pub clause: String,
     /// Sprache der Schreiben aus rent-check: "de" oder "en"
     pub language: String,
+    /// Persönliche Ansprache („du“) laut rent-check
+    pub informal: bool,
     /// Mieter aus dem Mietvertrag (lease-contracts) für die Anrede: Herr, Frau, Firma oder
     /// leer, Vorname, Nachname. Leer ohne passenden Vertrag oder ohne Leserecht.
     pub addressees: Vec<Addressee>,
@@ -256,7 +259,7 @@ impl Contract {
 }
 
 /// Anrede (Herr, Frau, Firma oder leer), Vorname und Nachname eines Mieters
-pub type Addressee = (String, String, String);
+pub use common::tone::Addressee;
 
 /// Mieter des neuesten Mietvertrags der Einheit aus lease-contracts, wenn alle seine Nachnamen
 /// im Namen des Mietverhältnisses vorkommen. Leer, solange die Leserolle fehlt.
@@ -368,59 +371,14 @@ pub async fn emails(
 }
 
 impl Contract {
-    /// Persönliche Anrede: aus dem Mietvertrag mit Herr/Frau, sonst mit dem Namen des
-    /// Mietverhältnisses, z. B. „Sehr geehrte Frau Muster, sehr geehrter Herr Muster,“ oder
-    /// „Guten Tag Anna und Ben Muster,“
-    pub fn greeting(&self, language: &str) -> String {
-        let english = language == "en";
-        let mut parts: Vec<String> = Vec::new();
-        for (salutation, first, last) in &self.addressees {
-            let part = match (salutation.as_str(), english) {
-                ("Frau", false) => format!("Sehr geehrte Frau {last}"),
-                ("Herr", false) => format!("Sehr geehrter Herr {last}"),
-                ("Firma", false) => "Sehr geehrte Damen und Herren".to_owned(),
-                (_, false) => format!("Guten Tag {}", format!("{first} {last}").trim()),
-                ("Frau", true) => format!("Dear Ms {last}"),
-                ("Herr", true) => format!("Dear Mr {last}"),
-                ("Firma", true) => "Dear Sir or Madam".to_owned(),
-                (_, true) => format!("Dear {}", format!("{first} {last}").trim()),
-            };
-            if !parts.contains(&part) {
-                parts.push(part);
-            }
-        }
-        if parts.is_empty() {
-            let name = self.tenant.trim();
-            return match (name.is_empty(), english) {
-                (true, false) => "Sehr geehrte Damen und Herren,".into(),
-                (true, true) => "Dear Sir or Madam,".into(),
-                (false, false) => format!("Guten Tag {name},"),
-                (false, true) => format!("Dear {name},"),
-            };
-        }
-        // Nach der ersten Anrede klein weiter: „…, sehr geehrter Herr …,“
-        let rest: Vec<String> = parts
-            .iter()
-            .skip(1)
-            .map(|part| {
-                if english {
-                    part.clone()
-                } else {
-                    let mut chars = part.chars();
-                    chars
-                        .next()
-                        .map(|c| c.to_lowercase().chain(chars).collect())
-                        .unwrap_or_default()
-                }
-            })
-            .collect();
-        let mut text = parts[0].clone();
-        for part in rest {
-            text.push_str(", ");
-            text.push_str(&part);
-        }
-        text.push(',');
-        text
+    /// Ansprache der Schreiben, wie sie beim Mietverhältnis steht
+    pub fn tone(&self) -> Tone {
+        Tone::of_tenancy(self.informal, &self.addressees, &self.tenant)
+    }
+
+    /// Anrede mit Namen, siehe [`Tone::greeting`]
+    pub fn greeting(&self, tone: Tone, language: &str) -> String {
+        tone.greeting(&self.addressees, &self.tenant, language)
     }
 }
 
@@ -451,7 +409,8 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
                     coalesce(to_jsonb(k) ->> 'lease_date', ''),
                     coalesce(to_jsonb(k) ->> 'adjustment_clause', ''),
                     coalesce(to_jsonb(k) ->> 'language', 'de'),
-                    (to_jsonb(p) ->> 'reduced_cap')::boolean, to_jsonb(k) ->> 'projection_cap'
+                    (to_jsonb(p) ->> 'reduced_cap')::boolean, to_jsonb(k) ->> 'projection_cap',
+                    coalesce((to_jsonb(k) ->> 'informal')::boolean, false)
              FROM rent_check.contracts k
              LEFT JOIN properties.units u ON u.id = k.unit_id
              LEFT JOIN properties.properties p ON p.id = u.property_id
@@ -511,6 +470,7 @@ pub async fn load(db: &impl GenericClient, id: i32) -> Result<Option<Contract>, 
         lease_date: row.get(14),
         clause: row.get(15),
         language: row.get(16),
+        informal: row.get(19),
         comparables: comparables(db, unit_id, row.get(9), row.get(16)).await?,
         modernizations: modernizations(db, id).await?,
         reform: reform(db).await?,

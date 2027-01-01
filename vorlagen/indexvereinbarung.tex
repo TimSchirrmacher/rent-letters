@@ -6,9 +6,9 @@
    Unterschrift des Mieters. #>
 <% block betreff %>Vereinbarung einer Indexmiete<% endblock %>
 <% block inhalt %>
-wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> Ihnen vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete sind dann ausgeschlossen.
+wie besprochen << "schlagen wir" if absender.mehrere else "schlage ich" >> << an("Ihnen", "dir", "euch") >> vor, für die Miete<% if vertrag_vom %> aus dem Mietvertrag vom << vertrag_vom|datum >><% endif %> ab dem << ab|datum >> eine Indexmiete zu vereinbaren (§~557b BGB). Die Nettokaltmiete folgt dann dem vom Statistischen Bundesamt ermittelten Verbraucherpreisindex für Deutschland (VPI): Ändert er sich, kann jede Seite eine entsprechende Anpassung verlangen, frühestens jeweils ein Jahr nach der letzten Änderung der Miete. Erhöhungen bis zur ortsüblichen Vergleichsmiete sind dann ausgeschlossen.
 
-Ausgangspunkt sind <% if miete.neu != miete.bisher %>eine Nettokaltmiete von << miete.neu|euro >> (bisher << miete.bisher|euro >>)<% else %>die heutige Nettokaltmiete von << miete.neu|euro >><% endif %> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. Ihre Miete setzt sich zu Beginn so zusammen:
+Ausgangspunkt sind <% if miete.neu != miete.bisher %>eine Nettokaltmiete von << miete.neu|euro >> (bisher << miete.bisher|euro >>)<% else %>die heutige Nettokaltmiete von << miete.neu|euro >><% endif %> und der VPI (<< index.basis >>~=~100) für << index.alt_monat|monat >> mit << index.alt|zahl >> Punkten. << an("Ihre", "Deine", "Eure") >> Miete setzt sich zu Beginn so zusammen:
 
 \begin{center}
 \begin{tabular}{@{}lr@{}}
@@ -28,9 +28,9 @@ Gesamtmiete & << miete.gesamt_neu|euro >> \\
 
 Der Index gilt für die gesamte Nettokaltmiete<% if miete.teile|length > 1 %> einschließlich << miete.teile[1:]|map(attribute="name")|join(", ") >><% endif %>. Die Vorauszahlung auf die Betriebskosten bleibt davon unberührt und kann sich wie bisher nach einer Betriebskostenabrechnung ändern. Eine erste Anpassung ist frühestens ab dem << index.erste_anpassung|datum >> möglich.
 
-Was bedeutet das für Sie? Ihre Miete entwickelt sich nur so wie die allgemeinen Lebenshaltungskosten, höchstens einmal im Jahr, und jede Anpassung können Sie mit den amtlichen Zahlen selbst nachrechnen. Steigen die Mieten in der Umgebung stärker als die Preise, merken Sie davon nichts. Nach einer Modernisierung darf die Miete nur steigen, wenn die Maßnahme gesetzlich vorgeschrieben ist oder << "wir sie" if absender.mehrere else "ich sie" >> aus anderen Gründen nicht zu vertreten << "haben" if absender.mehrere else "habe" >>. Und es geht in beide Richtungen: Sinkt der Index, können auch Sie eine niedrigere Miete verlangen.
+Was bedeutet das für << an("Sie? Ihre", "dich? Deine", "euch? Eure") >> Miete entwickelt sich nur so wie die allgemeinen Lebenshaltungskosten, höchstens einmal im Jahr, und jede Anpassung << an("können Sie", "kannst du", "könnt ihr") >> mit den amtlichen Zahlen selbst nachrechnen. Steigen die Mieten in der Umgebung stärker als die Preise, << an("merken Sie", "merkst du", "merkt ihr") >> davon nichts. Nach einer Modernisierung darf die Miete nur steigen, wenn die Maßnahme gesetzlich vorgeschrieben ist oder << "wir sie" if absender.mehrere else "ich sie" >> aus anderen Gründen nicht zu vertreten << "haben" if absender.mehrere else "habe" >>. Und es geht in beide Richtungen: Sinkt der Index, << an("können auch Sie", "kannst auch du", "könnt auch ihr") >> eine niedrigere Miete verlangen.
 
-Wenn Sie einverstanden sind, unterschreiben Sie bitte beide Ausfertigungen der beigefügten Vereinbarung und senden Sie << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit Ihrer Unterschrift gilt die Indexmiete.
+Wenn << an("Sie einverstanden sind, unterschreiben Sie", "du einverstanden bist, unterschreibe", "ihr einverstanden seid, unterschreibt") >> bitte beide Ausfertigungen der beigefügten Vereinbarung und << an("senden Sie", "sende", "sendet") >> << "uns" if absender.mehrere else "mir" >> eine davon zurück. Erst mit << an("Ihrer", "deiner", "eurer") >> Unterschrift gilt die Indexmiete.
 <% endblock %>
 <% block anlagen %>
 \setkomavar*{enclseparator}{Anlage<% if anlagen %>n<% endif %>}

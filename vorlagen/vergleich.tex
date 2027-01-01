@@ -6,9 +6,9 @@
    läuft bis zum Ende des zweiten Monats nach Zugang. #>
 <% block betreff %>Mieterhöhungsverlangen nach §~558 BGB<% endblock %>
 <% block inhalt %>
-für die von Ihnen gemietete Wohnung zahlen Sie<% if vertrag_vom %> nach dem Mietvertrag vom << vertrag_vom|datum >><% endif %> derzeit eine monatliche Nettokaltmiete von << miete.alt|euro >><% if vergleich.zuschlag %>, davon << vergleich.wohnung_alt|euro >> für die Wohnung und << vergleich.zuschlag|euro >> für << vergleich.zuschlag_text >><% endif %>. Die Miete ist seit dem << letzte_aenderung|datum >> unverändert.
+für die von << an("Ihnen gemietete Wohnung zahlen Sie", "dir gemietete Wohnung zahlst du", "euch gemietete Wohnung zahlt ihr") >><% if vertrag_vom %> nach dem Mietvertrag vom << vertrag_vom|datum >><% endif %> derzeit eine monatliche Nettokaltmiete von << miete.alt|euro >><% if vergleich.zuschlag %>, davon << vergleich.wohnung_alt|euro >> für die Wohnung und << vergleich.zuschlag|euro >> für << vergleich.zuschlag_text >><% endif %>. Die Miete ist seit dem << letzte_aenderung|datum >> unverändert.
 
-Hiermit << "bitten wir" if absender.mehrere else "bitte ich" >> Sie, einer Erhöhung der Nettokaltmiete für die Wohnung von bisher << vergleich.wohnung_alt|euro >> (<< vergleich.m2_alt|euro >> je m\textsuperscript{2}) auf \textbf{<< vergleich.wohnung_neu|euro >>} (<< vergleich.m2_neu|euro >> je m\textsuperscript{2}) mit Wirkung ab dem \textbf{<< ab|datum >>} zuzustimmen (§~558 BGB).
+Hiermit << "bitten wir" if absender.mehrere else "bitte ich" >> << an("Sie", "dich", "euch") >>, einer Erhöhung der Nettokaltmiete für die Wohnung von bisher << vergleich.wohnung_alt|euro >> (<< vergleich.m2_alt|euro >> je m\textsuperscript{2}) auf \textbf{<< vergleich.wohnung_neu|euro >>} (<< vergleich.m2_neu|euro >> je m\textsuperscript{2}) mit Wirkung ab dem \textbf{<< ab|datum >>} zuzustimmen (§~558 BGB).
 <% if vergleich.zuschlag %>
 Die Miete für << vergleich.zuschlag_text >> bleibt unverändert.
 <% endif %>
@@ -48,7 +48,7 @@ Angaben des qualifizierten Mietspiegels für die Wohnung (§~558a Abs.~3 BGB): <
 
 Die Kappungsgrenze ist eingehalten (§~558 Abs.~3 BGB): Am << vergleich.drei_jahre_vorher|datum >> betrug die Nettokaltmiete der Wohnung << vergleich.ausgangsmiete|euro >>. Innerhalb von drei Jahren darf sie um höchstens << vergleich.kappung >>~\% steigen, also auf << vergleich.kappungsgrenze|euro >>.
 
-Ab dem << ab|datum >> beträgt Ihre monatliche Miete damit:
+Ab dem << ab|datum >> beträgt << an("Ihre", "deine", "eure") >> monatliche Miete damit:
 
 \begin{center}
 \begin{tabular}{@{}lrr@{}}
@@ -69,7 +69,7 @@ Gesamtmiete & << miete.gesamt_alt|euro >> & \textbf{<< miete.gesamt_neu|euro >>}
 \end{tabular}
 \end{center}
 
-Bitte erklären Sie Ihre Zustimmung bis zum \textbf{<< vergleich.zustimmung_bis|datum >>}, am einfachsten mit der beigefügten Erklärung (§~558b Abs.~2 BGB). Bei mehreren Mietern müssen alle zustimmen. Liegt die Zustimmung bis dahin nicht vor, << "können wir" if absender.mehrere else "kann ich" >> innerhalb von drei weiteren Monaten auf Zustimmung klagen.
+Bitte << an("erklären Sie Ihre", "erkläre deine", "erklärt eure") >> Zustimmung bis zum \textbf{<< vergleich.zustimmung_bis|datum >>}, am einfachsten mit der beigefügten Erklärung (§~558b Abs.~2 BGB). Bei mehreren Mietern müssen alle zustimmen. Liegt die Zustimmung bis dahin nicht vor, << "können wir" if absender.mehrere else "kann ich" >> innerhalb von drei weiteren Monaten auf Zustimmung klagen.
 <% endblock %>
 
 <% block anlagen %>
