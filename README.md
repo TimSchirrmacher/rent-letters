@@ -162,6 +162,10 @@ Danach in Portainer den Stack mit „Re-pull image“ aktualisieren. Für eine �
 
 ## Changelog
 
+### 0.32.1 (2027-01-02)
+
+- Zahlungserinnerung: kein „wir“ mehr, wenn nur ein Vermieter schreibt (deutsch und englisch)
+
 ### 0.32.0 (2027-01-02)
 
 - Schreiben und Mails mit „Sie“, „du“ oder „ihr“: Vorgabe aus dem Mietverhältnis, im Formular änderbar
