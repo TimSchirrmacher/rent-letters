@@ -4224,6 +4224,58 @@ mod tests {
         }
     }
 
+    /// Ein Vermieter schreibt „ich“, mehrere schreiben „wir“, nie beides in einem Schreiben
+    #[test]
+    fn letters_keep_to_one_person() {
+        let templates =
+            common::tex::Templates::new("/nicht/vorhanden".into(), &crate::tex::TEMPLATES);
+        let singular = [
+            "ich", "Ich", "mich", "mir", "mein", "meine", "meinem", "meinen", "I", "me", "my", "My",
+        ];
+        let plural = [
+            "wir", "Wir", "uns", "unser", "unsere", "unserem", "unseren", "we", "We", "us", "our",
+            "Our",
+        ];
+        for kind in Kind::ALL {
+            for (input, contract) in sample::cases(kind) {
+                for (language, several) in
+                    [("de", false), ("de", true), ("en", false), ("en", true)]
+                {
+                    let input = Input {
+                        sprache: language.into(),
+                        freitext: "Text".into(),
+                        ..input.clone()
+                    };
+                    let mut sender = sample::sender();
+                    sender.plural = several;
+                    let context = evaluate(kind, &input, &contract, &sender)
+                        .draft
+                        .unwrap()
+                        .context;
+                    let tex = templates
+                        .render(&kind.template_in(language), &context, None)
+                        .unwrap();
+                    // Die Zustimmung auf dem Rückblatt unterschreiben die Mieter
+                    let body = tex
+                        .split_once(r"\opening")
+                        .unwrap()
+                        .1
+                        .replace("stimme ich zu / stimmen wir zu", "")
+                        .replace("I / we consent", "");
+                    let wrong = if several { &singular } else { &plural };
+                    let found: Vec<&str> = body
+                        .split(|c: char| !c.is_alphabetic())
+                        .filter(|word| wrong.contains(word))
+                        .collect();
+                    assert!(
+                        found.is_empty(),
+                        "{kind:?} {language}, mehrere: {several}: {found:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn index_uses_reference_and_official_values() {
         let mut contract = sample::contract();
